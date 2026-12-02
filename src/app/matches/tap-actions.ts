@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { startAiQuietly } from "@/lib/ai/run";
 import { createClient } from "@/lib/supabase/server";
 import { frameFor, type FrameResult } from "@/lib/video/frames";
 
@@ -40,5 +42,8 @@ export async function sendToCoachAction(_prev: SendState, form: FormData): Promi
   const supabase = await createClient();
   const { error } = await supabase.rpc("submit_match", { p_match: matchId });
   if (error) return { error: dbMessage(error) };
+  // After the page has answered: send the match to AI, ONLY if the database
+  // lock allows it (AI on, player on the AI testing list, definitely 18+).
+  after(() => startAiQuietly(matchId));
   redirect(`/matches/${matchId}?sent=1`);
 }

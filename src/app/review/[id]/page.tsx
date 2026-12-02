@@ -6,6 +6,7 @@ import { Message, TextLink } from "@/components/ui";
 import { formations, type TeamShape } from "@/config/formations";
 import { formatMatchDate, matchStatusLabels } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
+import { checkAiQuietly } from "@/lib/ai/run";
 import { ensureClipAssets } from "@/lib/video/clip-assets";
 import { frameFor } from "@/lib/video/frames";
 import { playbackForHalf } from "@/lib/video/playback";
@@ -44,6 +45,8 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
     match.status = "in_review";
   }
   if (match.status === "published") await ensureClipAssets(id);
+  // Pick up any finished AI suggestions (only ever exist for adults on the AI testing list).
+  if (match.status === "in_review") await checkAiQuietly(id);
 
   const [{ data: player }, { data: videos }, { data: tags }, { data: clips }] = await Promise.all([
     supabase.from("players").select("first_name").eq("id", match.player_id).maybeSingle(),

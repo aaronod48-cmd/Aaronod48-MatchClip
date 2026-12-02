@@ -1,0 +1,134 @@
+// End-to-end check of AI Step 2 with the PRETEND AI (VIDEO_PROVIDER=fake):
+// an adult on the AI testing list gets suggestions for the coach; a teen on
+// the same list (by mistake) never has footage sent. LOCAL only.
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const APP = process.env.APP_URL ?? "http://localhost:3000";
+const API = process.env.SUPABASE_LOCAL_URL ?? "http://127.0.0.1:54321";
+const KEY = process.env.SUPABASE_LOCAL_SECRET_KEY;
+if (!API.includes("127.0.0.1") && !API.includes("localhost")) throw new Error("Local Supabase only!");
+if (!KEY) throw new Error("Set SUPABASE_LOCAL_SECRET_KEY (see docs/testing.md)");
+
+const stamp = Date.now();
+const S = stamp % 100000;
+const PASSWORD = "goodpass123";
+let failures = 0;
+const check = (ok, what) => {
+  console.log(`${ok ? "✓" : "✗"} ${what}`);
+  if (!ok) failures++;
+};
+const headers = { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", Prefer: "return=representation" };
+async function api(path, body, method = "POST") {
+  const res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+  return res.status === 204 ? null : res.json();
+}
+async function makeUser(name, metadata = {}) {
+  return api("/auth/v1/admin/users", { email: `${name}.${stamp}@test.local`, password: PASSWORD, email_confirm: true, user_metadata: { display_name: name, ...metadata } });
+}
+async function logIn(browser, email) {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await page.goto(`${APP}/login`);
+  await page.fill("input[name=email]", email);
+  await page.fill("input[name=password]", PASSWORD);
+  await page.click("form button[type=submit] >> nth=0");
+  await page.waitForURL(/\/dashboard/);
+  return page;
+}
+async function poll(fn, ms = 10000) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() > until) return v;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+const year = new Date().getFullYear();
+
+const coach = await makeUser("aicoach");
+await api(`/rest/v1/profiles?id=eq.${coach.id}`, { role: "coach" }, "PATCH");
+const adultUser = await makeUser("aiadult", { account_type: "player" });
+const parent = await makeUser("aiparent");
+const [adult, teen] = await api("/rest/v1/players", [
+  { first_name: `Senior${S}`, birth_year: year - 30, user_id: adultUser.id },
+  { first_name: `Teen${S}`, birth_year: year - 15, user_id: null },
+]);
+await api("/rest/v1/guardianships", [{ guardian_id: parent.id, player_id: teen.id }]);
+await api("/rest/v1/consents", [{ player_id: teen.id, guardian_id: parent.id, consent_version: "v1-draft" }]);
+await api("/rest/v1/coach_assignments", [{ coach_id: coach.id, player_id: adult.id }, { coach_id: coach.id, player_id: teen.id }]);
+
+const today = new Date().toISOString().slice(0, 10);
+const [ma, mt] = await api("/rest/v1/matches", [adult, teen].map((p) => ({
+  player_id: p.id, match_date: today, opponent: "Rovers", team_shape: "4-4-2", kit_colour: "Red", shirt_number: 9,
+  position: "RST", tap_half: "first", tap_seconds: 20, tap_x: 0.4, tap_y: 0.5, status: "uploading",
+})));
+await api("/rest/v1/match_videos", [ma, mt].flatMap((m) => ["first", "second"].map((half) => ({
+  match_id: m.id, half, provider: "fake", provider_asset_id: `fake-asset-${half}-${m.id}`,
+  provider_playback_id: `fake-playback-${half}-${m.id}`, status: "ready", duration_seconds: 125,
+}))));
+
+// The admin switches AI on and puts BOTH on the testing list (the teen by mistake).
+const [settingsBefore] = await api("/rest/v1/app_settings?select=ai_enabled", undefined, "GET");
+await api("/rest/v1/app_settings?id=eq.true", { ai_enabled: true }, "PATCH");
+await api("/rest/v1/ai_testing_players", [{ player_id: adult.id }, { player_id: teen.id }]);
+
+const browser = await chromium.launch();
+try {
+  // ---- The adult sends their match to the coach ----
+  const a = await logIn(browser, adultUser.email);
+  await a.goto(`${APP}/matches/${ma.id}`);
+  await a.getByRole("button", { name: "Send to coach" }).click();
+  await a.waitForURL(/sent=1/);
+  const runs = await poll(async () => {
+    const r = await api(`/rest/v1/ai_runs?match_id=eq.${ma.id}&select=status,provider,provider_job`, undefined, "GET");
+    return r.length === 2 && r.every((x) => x.provider_job) ? r : null;
+  });
+  check(Boolean(runs), "sending the adult's match starts AI on both halves");
+  check(runs?.every((r) => r.provider === "fake" && r.status === "started"), "using the pretend AI, still working");
+
+  // ---- The parent sends the teen's match ----
+  const p = await logIn(browser, parent.email);
+  await p.goto(`${APP}/matches/${mt.id}`);
+  await p.getByRole("button", { name: "Send to coach" }).click();
+  await p.waitForURL(/sent=1/);
+  await new Promise((r) => setTimeout(r, 2000)); // give the background step time to (not) run
+  const teenRuns = await api(`/rest/v1/ai_runs?match_id=eq.${mt.id}&select=id`, undefined, "GET");
+  check(teenRuns.length === 0, "the teen's footage is NEVER sent to AI, even on the testing list");
+
+  // ---- The coach opens the review: results are collected ----
+  const c = await logIn(browser, coach.email);
+  await c.goto(`${APP}/review/${ma.id}`); // 1st check: pretend AI still working
+  const none = await api(`/rest/v1/ai_suggestions?match_id=eq.${ma.id}&select=id`, undefined, "GET");
+  check(none.length === 0, "nothing stored while the AI is still working");
+  await c.goto(`${APP}/review/${ma.id}`); // 2nd check: done
+  const sugg = await poll(async () => {
+    const s = await api(`/rest/v1/ai_suggestions?match_id=eq.${ma.id}&select=start_seconds,end_seconds,note,status,tags(name)&order=start_seconds`, undefined, "GET");
+    return s.length === 6 ? s : null;
+  });
+  check(Boolean(sugg), "6 suggestions stored (3 per half)");
+  check(sugg?.filter((s) => s.tags?.name === "Shooting").length === 2, "the shot is tagged Shooting");
+  check(sugg?.filter((s) => s.tags?.name === "Passing").length === 2, "the through ball is tagged Passing");
+  check(sugg?.filter((s) => s.tags === null).length === 2, "a moment with no football words is left untagged");
+  check(sugg?.every((s) => s.status === "pending"), "all waiting for the coach");
+  const done = await api(`/rest/v1/ai_runs?match_id=eq.${ma.id}&select=status`, undefined, "GET");
+  check(done.every((r) => r.status === "done"), "both AI runs marked done");
+
+  // ---- The player never sees AI output ----
+  await a.goto(`${APP}/matches/${ma.id}`);
+  const playerText = await a.locator("main").innerText();
+  check(!playerText.includes("Shot from the edge of the box"), "the player's page shows no AI text");
+
+  // ---- Opening the review again does not analyse twice ----
+  const allRuns = await api(`/rest/v1/ai_runs?match_id=eq.${ma.id}&select=id`, undefined, "GET");
+  check(allRuns.length === 2, "each half analysed only once");
+} catch (e) {
+  console.log("✗ crashed:", e.message);
+  failures++;
+} finally {
+  await browser.close();
+  await api(`/rest/v1/ai_testing_players?player_id=in.(${adult.id},${teen.id})`, undefined, "DELETE");
+  await api("/rest/v1/app_settings?id=eq.true", { ai_enabled: settingsBefore?.ai_enabled ?? false }, "PATCH");
+}
+console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll checks passed");
+process.exit(failures ? 1 : 0);

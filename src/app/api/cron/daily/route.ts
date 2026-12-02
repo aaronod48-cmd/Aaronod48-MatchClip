@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { checkAiQuietly } from "@/lib/ai/run";
 import { expireOldVideos, processDeletions } from "@/lib/video/deletions";
 
 /**
  * The daily clean-up job (Vercel runs it, see vercel.json):
  *   1. remove full match videos 60 days after publishing (clips are kept)
  *   2. delete every waiting video/clip file at the video service
+ *   3. collect any finished AI suggestions nobody has picked up yet
  *
  * Only runs with the right password: Vercel sends "Authorization: Bearer <CRON_SECRET>"
  * when CRON_SECRET is set in the project's settings.
@@ -24,5 +26,6 @@ export async function GET(request: NextRequest) {
     failed += r.failed;
     if (r.done + r.failed < 50) break;
   }
-  return NextResponse.json({ expiredVideos: expired, filesDeleted: done, filesFailed: failed });
+  const ai = await checkAiQuietly();
+  return NextResponse.json({ expiredVideos: expired, filesDeleted: done, filesFailed: failed, aiRuns: ai ?? null });
 }

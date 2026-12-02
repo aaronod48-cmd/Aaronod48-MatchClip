@@ -19,6 +19,7 @@ All tests run against fake data. Nothing here touches the real Supabase project.
 | `npm run test:e2e:share` | A parent shares the report and a clip; the links open without an account and show only what was shared; the page tells browsers not to pass its address on; 'Shared links' shows opens; stopped, expired and made-up links don't open; coaches have no share buttons. |
 | `npm run test:e2e:search` | Search by tag: the coach finds all their players' clips (drafts marked); parents find only their own child's published clips; unconfirmed AI tags never match; other families never appear. |
 | `npm run test:e2e:homes` | Logs in as a parent, player, coach and admin and checks each sees the right home screen and nothing they shouldn't. Needs `SUPABASE_LOCAL_SECRET_KEY` (the local demo key from `npx supabase status`). |
+| `npm run test:e2e:ai` | AI Step 2 with a PRETEND AI (`VIDEO_PROVIDER=fake`): an adult on the AI testing list gets 6 suggestions after "Send to coach" (collected when the coach opens the review); a teen on the list by mistake never has footage sent; the player sees no AI text; each half is analysed once. Nothing is sent to Mux. |
 
 ## Local Supabase (needs Docker)
 
@@ -48,6 +49,7 @@ SUPABASE_LOCAL_SECRET_KEY=<local secret key> NODE_PATH=$(npm root -g) npm run te
 SUPABASE_LOCAL_SECRET_KEY=<local secret key> NODE_PATH=$(npm root -g) npm run test:e2e:report
 SUPABASE_LOCAL_SECRET_KEY=<local secret key> NODE_PATH=$(npm root -g) npm run test:e2e:share
 SUPABASE_LOCAL_SECRET_KEY=<local secret key> NODE_PATH=$(npm root -g) npm run test:e2e:search
+SUPABASE_LOCAL_SECRET_KEY=<local secret key> NODE_PATH=$(npm root -g) npm run test:e2e:ai
 ```
 
 The homes test refuses to run against anything except a local Supabase.
