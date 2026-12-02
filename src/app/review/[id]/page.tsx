@@ -12,7 +12,7 @@ import { frameFor } from "@/lib/video/frames";
 import { playbackForHalf } from "@/lib/video/playback";
 import { PublishForm } from "./publish-form";
 import { ReportEditor, type InitialReport } from "./report-editor";
-import { ReviewWorkspace, type SavedClip } from "./review-workspace";
+import { type AiSuggestion, ReviewWorkspace, type SavedClip } from "./review-workspace";
 
 export const metadata: Metadata = { title: "Review" };
 
@@ -65,6 +65,26 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
       .eq("match_id", id)
       .order("start_seconds"),
   ]);
+  // AI suggestions: only this player's coach can read them (database rule). Never shown to players.
+  const [{ data: aiRows }, { data: aiRuns }] = await Promise.all([
+    supabase
+      .from("ai_suggestions")
+      .select("id, video_id, start_seconds, end_seconds, tag_id, note")
+      .eq("match_id", id)
+      .eq("status", "pending")
+      .order("start_seconds"),
+    supabase.from("ai_runs").select("status").eq("match_id", id),
+  ]);
+  const aiSuggestions: AiSuggestion[] = (aiRows ?? []).map((r) => ({
+    id: r.id,
+    videoId: r.video_id,
+    start: Number(r.start_seconds),
+    end: Number(r.end_seconds),
+    tagId: r.tag_id,
+    note: r.note ?? "",
+  }));
+  const aiWorking = (aiRuns ?? []).some((r) => r.status === "started");
+  const aiHasRun = (aiRuns ?? []).length > 0;
   const [{ data: report }, { data: categories }, { data: drills }] = await Promise.all([
     supabase
       .from("reports")
@@ -90,17 +110,26 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
     .sort((a, b) => a.sort_order - b.sort_order);
   const initialReport: InitialReport = {
     status: report ? (report.status as "draft" | "published") : "none",
-    scores: ((report?.report_scores as { slot: number; category_id: string | null; score: number }[]) ?? []).map(
-      (r) => ({
-        slot: r.slot,
-        categoryId: r.category_id,
-        score: r.score,
-      }),
-    ),
+    scores: (
+      (report?.report_scores as {
+        slot: number;
+        category_id: string | null;
+        score: number;
+      }[]) ?? []
+    ).map((r) => ({
+      slot: r.slot,
+      categoryId: r.category_id,
+      score: r.score,
+    })),
     strengths: items.filter((i) => i.kind === "strength").map((i) => ({ id: i.id, body: i.body })),
     workons: items
       .filter((i) => i.kind === "workon")
-      .map((i) => ({ id: i.id, body: i.body, drillId: i.drill_id, drillTitle: i.drill_title })),
+      .map((i) => ({
+        id: i.id,
+        body: i.body,
+        drillId: i.drill_id,
+        drillTitle: i.drill_title,
+      })),
   };
   if (!videos?.length) return <Message kind="info">No uploaded video for this match.</Message>;
 
@@ -120,7 +149,11 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
     end: Number(c.end_seconds),
     ring:
       c.ring_x !== null
-        ? { seconds: Number(c.start_seconds) + Number(c.ring_seconds ?? 0), x: Number(c.ring_x), y: Number(c.ring_y) }
+        ? {
+            seconds: Number(c.start_seconds) + Number(c.ring_seconds ?? 0),
+            x: Number(c.ring_x),
+            y: Number(c.ring_y),
+          }
         : null,
     strengthNote: c.strength_note ?? "",
     workonNote: c.workon_note ?? "",
@@ -159,7 +192,10 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
               <span
                 aria-hidden
                 className="absolute h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-lime shadow-[0_0_0_2px_#0d1411]"
-                style={{ left: `${Number(match.tap_x) * 100}%`, top: `${Number(match.tap_y) * 100}%` }}
+                style={{
+                  left: `${Number(match.tap_x) * 100}%`,
+                  top: `${Number(match.tap_y) * 100}%`,
+                }}
               />
             </div>
           )}
@@ -181,6 +217,11 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
         tags={tags ?? []}
         clips={saved}
         matchPublished={published}
+        ai={{
+          suggestions: aiSuggestions,
+          working: aiWorking,
+          hasRun: aiHasRun,
+        }}
       />
 
       <ReportEditor

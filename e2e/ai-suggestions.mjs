@@ -1,6 +1,7 @@
-// End-to-end check of AI Step 2 with the PRETEND AI (VIDEO_PROVIDER=fake):
+// End-to-end check of AI suggestions with the PRETEND AI (VIDEO_PROVIDER=fake):
 // an adult on the AI testing list gets suggestions for the coach; a teen on
-// the same list (by mistake) never has footage sent. LOCAL only.
+// the same list (by mistake) never has footage sent; the coach uses and
+// dismisses suggestions; the admin's AI page works. LOCAL only.
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
@@ -18,6 +19,7 @@ const check = (ok, what) => {
   console.log(`${ok ? "✓" : "✗"} ${what}`);
   if (!ok) failures++;
 };
+const visible = (loc, timeout = 8000) => loc.first().waitFor({ state: "visible", timeout }).then(() => true, () => false);
 const headers = { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", Prefer: "return=representation" };
 async function api(path, body, method = "POST") {
   const res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -47,6 +49,8 @@ async function poll(fn, ms = 10000) {
 const year = new Date().getFullYear();
 
 const coach = await makeUser("aicoach");
+const admin = await makeUser("aiadmin");
+await api(`/rest/v1/profiles?id=eq.${admin.id}`, { role: "admin" }, "PATCH");
 await api(`/rest/v1/profiles?id=eq.${coach.id}`, { role: "coach" }, "PATCH");
 const adultUser = await makeUser("aiadult", { account_type: "player" });
 const parent = await makeUser("aiparent");
@@ -122,6 +126,84 @@ try {
   // ---- Opening the review again does not analyse twice ----
   const allRuns = await api(`/rest/v1/ai_runs?match_id=eq.${ma.id}&select=id`, undefined, "GET");
   check(allRuns.length === 2, "each half analysed only once");
+
+  // ===================== Step 3: the coach's review screen =====================
+  await c.goto(`${APP}/review/${ma.id}`);
+  const box = c.getByRole("region", { name: "AI suggestions" });
+  check(await visible(box.getByText("AI suggestions · First half (3)")), "coach sees 3 AI suggestions for the first half");
+  check(await visible(box.getByText("AI guess: Shooting")), "with the AI's tag guess");
+  if (process.env.SCREENSHOTS) await box.screenshot({ path: "docs/screenshot-ai-suggestions.png" });
+  await box.locator("li", { hasText: "Players gather near the bench" }).getByRole("button", { name: "Dismiss" }).click();
+  await poll(async () => (await box.getByText("AI suggestions · First half (2)").count()) > 0, 5000);
+  const dismissed = await poll(async () => {
+    const r = await api(`/rest/v1/ai_suggestions?match_id=eq.${ma.id}&status=eq.dismissed&select=id`, undefined, "GET");
+    return r.length === 1;
+  });
+  check(dismissed, "Dismiss hides it and records it");
+
+  await box.locator("li", { hasText: "Shot from the edge of the box" }).getByRole("button", { name: "Use it" }).click();
+  check(await visible(c.getByText("New clip from AI suggestion")), "Use it fills the clip form");
+  check(await visible(c.getByText("Mark start · 0:12.0")) && await visible(c.getByText("Mark end · 0:19.0")), "with the AI's times");
+  check((await c.getByRole("button", { name: "Shooting", exact: true }).getAttribute("aria-pressed")) === "true", "and the AI's tag picked");
+  check((await c.getByLabel("Strength note").inputValue()) === "", "the strength note is left for the coach to write");
+  if (process.env.SCREENSHOTS) await c.getByText("New clip from AI suggestion").locator("..").screenshot({ path: "docs/screenshot-ai-use-it.png" });
+  await c.getByRole("button", { name: "Duels", exact: true }).click();
+  await c.getByLabel("Strength note").fill(`Coach words ${S}`);
+  await c.getByRole("button", { name: "Save clip" }).click();
+  await c.getByText("Clip saved.").waitFor({ timeout: 8000 });
+  const used = await poll(async () => {
+    const r = await api(`/rest/v1/ai_suggestions?match_id=eq.${ma.id}&status=eq.used&select=clip_id`, undefined, "GET");
+    return r.length === 1 && r[0].clip_id ? r[0] : null;
+  });
+  check(Boolean(used), "the suggestion is marked used and linked to the clip");
+  const ctags = used ? await api(`/rest/v1/clip_tags?clip_id=eq.${used.clip_id}&select=source,confirmed_by,tags(name)`, undefined, "GET") : [];
+  const shootTag = ctags.find((t) => t.tags.name === "Shooting");
+  check(shootTag?.source === "ai" && shootTag?.confirmed_by === coach.id, "the kept AI tag is recorded as AI-suggested, coach-confirmed");
+  check(ctags.find((t) => t.tags.name === "Duels")?.source === "coach", "the coach's extra tag is a coach tag");
+  const [clipRow] = used ? await api(`/rest/v1/clips?id=eq.${used.clip_id}&select=strength_note,status`, undefined, "GET") : [{}];
+  check(clipRow.strength_note === `Coach words ${S}` && clipRow.status === "draft", "the clip has the coach's words and is a draft");
+
+  // Editing the clip later keeps the AI record
+  await c.locator("li", { hasText: `Coach words ${S}` }).getByRole("button", { name: "Edit" }).click();
+  await c.getByLabel("Strength note").fill(`Coach words ${S} edited`);
+  await c.getByRole("button", { name: "Update clip" }).click();
+  await c.getByText("Clip updated.").waitFor({ timeout: 8000 });
+  const after = used ? await api(`/rest/v1/clip_tags?clip_id=eq.${used.clip_id}&select=source,tags(name)`, undefined, "GET") : [];
+  check(after.find((t) => t.tags.name === "Shooting")?.source === "ai", "editing the clip keeps the AI-suggested record");
+
+  await c.reload();
+  check(await visible(c.getByRole("region", { name: "AI suggestions" }).getByText("AI suggestions · First half (1)")), "only the untouched suggestion is left");
+
+  // ===================== Step 3: the admin's AI page =====================
+  // The owner is both admin and coach: the admin only sees matches of players they coach.
+  await api("/rest/v1/coach_assignments", [{ coach_id: admin.id, player_id: adult.id }]);
+  const ad = await logIn(browser, admin.email);
+  await ad.getByRole("link", { name: /AI suggestions/ }).click();
+  await ad.waitForURL(/\/admin\/ai/);
+  check(await visible(ad.getByText("Switched ON")), "admin sees AI is on");
+  check(await visible(ad.getByText(`Senior${S}`).first()), "the adult is on the testing list");
+  check(await visible(ad.getByText("Under 18 (or might be): AI will never run").first()), "the teen is flagged: AI will never run");
+  const options = await ad.locator("#ai-add-player option").allTextContents();
+  check(!options.some((o) => o.includes(`Teen${S}`)), "a teen can't be picked to add");
+  await ad.locator("li", { hasText: `Teen${S}` }).getByRole("button", { name: "Remove" }).click();
+  await ad.waitForURL(/msg=removed/);
+  check((await api(`/rest/v1/ai_testing_players?player_id=eq.${teen.id}`, undefined, "GET")).length === 0, "admin removes the teen from the list");
+  check(await visible(ad.getByText("6 suggestions")), "the adult's match shows its suggestions");
+  if (process.env.SCREENSHOTS) await ad.screenshot({ path: "docs/screenshot-ai-admin.png", fullPage: true });
+  await ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "Rovers" }).getByRole("button", { name: "Run AI now" }).click();
+  await ad.waitForURL(/msg=nothing/);
+  check(true, "Run AI now doesn't analyse a match twice");
+  await ad.getByRole("button", { name: "Switch AI off" }).click();
+  await ad.waitForURL(/msg=off/);
+  const [st] = await api("/rest/v1/app_settings?select=ai_enabled", undefined, "GET");
+  check(st.ai_enabled === false, "admin switches AI off");
+  await ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "Rovers" }).getByRole("button", { name: "Run AI now" }).click();
+  await ad.waitForURL(/msg=(refused|nothing)/);
+  check(true, "with AI off, nothing new is sent");
+
+  // A coach can't open the admin AI page
+  await c.goto(`${APP}/admin/ai`);
+  check(!(await visible(c.getByText("AI testing list"), 3000)), "a coach can't open the AI admin page");
 } catch (e) {
   console.log("✗ crashed:", e.message);
   failures++;

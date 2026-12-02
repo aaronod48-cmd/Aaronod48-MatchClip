@@ -21,7 +21,12 @@ export type AiMoment = {
 };
 
 export type TagRef = { id: string; name: string };
-export type SuggestionItem = { start: number; end: number; tag_id: string | null; note: string };
+export type SuggestionItem = {
+  start: number;
+  end: number;
+  tag_id: string | null;
+  note: string;
+};
 
 /** Clip length the coach usually wants (seconds). */
 export const MIN_CLIP_SECONDS = 4;
@@ -31,16 +36,106 @@ export const MAX_SUGGESTIONS_PER_HALF = 15;
 
 /** Football words that point to each starter tag (matched as whole words, any case). */
 export const TAG_KEYWORDS: Record<string, string[]> = {
-  shooting: ["shot", "shots", "shoots", "shooting", "strike", "strikes", "finish", "finishes", "volley", "scores", "goal attempt", "on target", "shot on goal"],
-  "1v1 attack": ["dribble", "dribbles", "dribbling", "takes on", "beats the defender", "beats a defender", "skill move", "one-on-one", "1v1", "runs at"],
-  "1v1 defence": ["jockey", "jockeys", "stops the attacker", "defends one-on-one", "one-on-one defending", "beaten", "gets past him", "gets past her"],
-  passing: ["pass", "passes", "passing", "cross", "crosses", "through ball", "assist", "long ball", "switch of play", "distribution"],
-  duels: ["duel", "duels", "challenge", "challenges", "header", "aerial", "tackle", "tackles", "shoulder", "battle", "contest", "50-50"],
+  shooting: [
+    "shot",
+    "shots",
+    "shoots",
+    "shooting",
+    "strike",
+    "strikes",
+    "finish",
+    "finishes",
+    "volley",
+    "scores",
+    "goal attempt",
+    "on target",
+    "shot on goal",
+  ],
+  "1v1 attack": [
+    "dribble",
+    "dribbles",
+    "dribbling",
+    "takes on",
+    "beats the defender",
+    "beats a defender",
+    "skill move",
+    "one-on-one",
+    "1v1",
+    "runs at",
+  ],
+  "1v1 defence": [
+    "jockey",
+    "jockeys",
+    "stops the attacker",
+    "defends one-on-one",
+    "one-on-one defending",
+    "beaten",
+    "gets past him",
+    "gets past her",
+  ],
+  passing: [
+    "pass",
+    "passes",
+    "passing",
+    "cross",
+    "crosses",
+    "through ball",
+    "assist",
+    "long ball",
+    "switch of play",
+    "distribution",
+  ],
+  duels: [
+    "duel",
+    "duels",
+    "challenge",
+    "challenges",
+    "header",
+    "aerial",
+    "tackle",
+    "tackles",
+    "shoulder",
+    "battle",
+    "contest",
+    "50-50",
+  ],
   "first touch": ["first touch", "control", "controls", "receives", "receiving", "trap", "traps", "touch"],
-  positioning: ["position", "positioning", "positioned", "off the ball", "run into space", "makes a run", "shape", "space"],
+  positioning: [
+    "position",
+    "positioning",
+    "positioned",
+    "off the ball",
+    "run into space",
+    "makes a run",
+    "shape",
+    "space",
+  ],
   pressing: ["press", "presses", "pressing", "closes down", "closing down", "chases", "harries"],
-  defending: ["defend", "defends", "defending", "block", "blocks", "clearance", "clears", "interception", "intercepts", "save", "saves", "goal line"],
-  transition: ["counter", "counterattack", "counter-attack", "on the break", "breakaway", "transition", "turnover", "wins the ball back", "fast break"],
+  defending: [
+    "defend",
+    "defends",
+    "defending",
+    "block",
+    "blocks",
+    "clearance",
+    "clears",
+    "interception",
+    "intercepts",
+    "save",
+    "saves",
+    "goal line",
+  ],
+  transition: [
+    "counter",
+    "counterattack",
+    "counter-attack",
+    "on the break",
+    "breakaway",
+    "transition",
+    "turnover",
+    "wins the ball back",
+    "fast break",
+  ],
 };
 
 function escapeRegex(s: string) {
@@ -79,7 +174,11 @@ export function guessTag(moment: AiMoment, tags: TagRef[]): string | null {
 }
 
 /** Keeps a clip inside the video and between the min and max length. Null if unusable. */
-export function fitClip(start: number, end: number, durationSeconds: number | null): { start: number; end: number } | null {
+export function fitClip(
+  start: number,
+  end: number,
+  durationSeconds: number | null,
+): { start: number; end: number } | null {
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
   const limit = durationSeconds && durationSeconds > 0 ? durationSeconds : Infinity;
   let s = Math.max(0, start);
@@ -108,12 +207,21 @@ function noteFor(m: AiMoment): string {
 }
 
 /** The whole conversion: best-scoring moments first, capped, then back in match order. */
-export function momentsToSuggestions(moments: AiMoment[], tags: TagRef[], durationSeconds: number | null): SuggestionItem[] {
+export function momentsToSuggestions(
+  moments: AiMoment[],
+  tags: TagRef[],
+  durationSeconds: number | null,
+): SuggestionItem[] {
   const items: (SuggestionItem & { score: number })[] = [];
   for (const m of moments ?? []) {
     const fit = fitClip(Number(m.start_time), Number(m.end_time), durationSeconds);
     if (!fit) continue;
-    items.push({ ...fit, tag_id: guessTag(m, tags), note: noteFor(m), score: Number(m.overall_score ?? 0) });
+    items.push({
+      ...fit,
+      tag_id: guessTag(m, tags),
+      note: noteFor(m),
+      score: Number(m.overall_score ?? 0),
+    });
   }
   return items
     .sort((a, b) => b.score - a.score)

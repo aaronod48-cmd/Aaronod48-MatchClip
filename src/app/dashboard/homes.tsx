@@ -323,7 +323,7 @@ export async function AdminHome({ supabase, myId }: { supabase: Supabase; myId: 
         </div>
       </Section>
       <ReviewQueue supabase={supabase} />
-      <Section title="Tags and scores">
+      <Section title="Tags, scores and AI">
         <Link
           href="/admin/tags"
           className="flex items-center justify-between rounded-2xl border border-line bg-pitch-raised p-4"
@@ -339,6 +339,16 @@ export async function AdminHome({ supabase, myId }: { supabase: Supabase; myId: 
           className="flex items-center justify-between rounded-2xl border border-line bg-pitch-raised p-4"
         >
           <span>Score categories for reports</span>
+          <span aria-hidden className="text-muted">
+            ›
+          </span>
+        </Link>
+        <div className="mt-2" />
+        <Link
+          href="/admin/ai"
+          className="flex items-center justify-between rounded-2xl border border-line bg-pitch-raised p-4"
+        >
+          <span>AI suggestions (on/off, testing list)</span>
           <span aria-hidden className="text-muted">
             ›
           </span>

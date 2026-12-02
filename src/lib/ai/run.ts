@@ -27,7 +27,12 @@ async function activeTags(admin: NonNullable<ReturnType<typeof createAdminClient
   return (data ?? []) as TagRef[];
 }
 
-export type StartResult = { started: number; refused: number; skipped: number; failed: number };
+export type StartResult = {
+  started: number;
+  refused: number;
+  skipped: number;
+  failed: number;
+};
 
 /** Sends each ready half of the match to the AI service, if (and only if) the lock allows. */
 export async function startAiForMatch(matchId: string): Promise<StartResult> {
@@ -50,7 +55,10 @@ export async function startAiForMatch(matchId: string): Promise<StartResult> {
       continue;
     }
 
-    const { data: rows, error } = await admin.rpc("start_ai_analysis", { p_match: matchId, p_half: half });
+    const { data: rows, error } = await admin.rpc("start_ai_analysis", {
+      p_match: matchId,
+      p_half: half,
+    });
     if (error) {
       // 42501 = the lock said no (AI off, not on the list, or under 18). 22023 = half not ready.
       if (error.code === "42501") result.refused++;
@@ -65,7 +73,11 @@ export async function startAiForMatch(matchId: string): Promise<StartResult> {
       await admin.from("ai_runs").update({ provider: ai.name, provider_job: jobId }).eq("id", run.run_id);
       result.started++;
     } catch (e) {
-      await admin.rpc("save_ai_suggestions", { p_run: run.run_id, p_items: [], p_error: String(e) });
+      await admin.rpc("save_ai_suggestions", {
+        p_run: run.run_id,
+        p_items: [],
+        p_error: String(e),
+      });
       result.failed++;
     }
   }
@@ -101,7 +113,11 @@ export async function checkAiRuns(matchId?: string): Promise<CheckResult> {
   }[]) {
     const age = Date.now() - new Date(run.requested_at).getTime();
     const fail = async (why: string) => {
-      await admin.rpc("save_ai_suggestions", { p_run: run.id, p_items: [], p_error: why });
+      await admin.rpc("save_ai_suggestions", {
+        p_run: run.id,
+        p_items: [],
+        p_error: why,
+      });
       result.failed++;
     };
     if (!run.provider_job) {
@@ -115,8 +131,12 @@ export async function checkAiRuns(matchId?: string): Promise<CheckResult> {
       const job = await ai.getJob(run.provider_job);
       if (job.state === "done") {
         const items = momentsToSuggestions(job.moments, tags, run.match_videos?.duration_seconds ?? null);
-        const { error } = await admin.rpc("save_ai_suggestions", { p_run: run.id, p_items: items });
-        if (error) result.failed++; // e.g. the lock now says no: nothing is stored
+        const { error } = await admin.rpc("save_ai_suggestions", {
+          p_run: run.id,
+          p_items: items,
+        });
+        if (error)
+          result.failed++; // e.g. the lock now says no: nothing is stored
         else result.finished++;
       } else if (job.state === "failed") {
         await fail(job.error);

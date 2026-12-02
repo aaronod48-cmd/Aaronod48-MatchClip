@@ -3,7 +3,7 @@
 import MuxPlayer from "@mux/mux-player-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { deleteClipAction, getPlaybackAction, saveClipAction } from "@/app/review/actions";
+import { deleteClipAction, dismissAiSuggestionAction, getPlaybackAction, saveClipAction } from "@/app/review/actions";
 import { Message } from "@/components/ui";
 import { halfLabels } from "@/lib/matches";
 import type { Playback } from "@/lib/video/playback";
@@ -20,6 +20,15 @@ export type SavedClip = {
   status: string;
   tagIds: string[];
 };
+/** A moment the AI picked out. Coach's eyes only. */
+export type AiSuggestion = {
+  id: string;
+  videoId: string | null;
+  start: number;
+  end: number;
+  tagId: string | null;
+  note: string;
+};
 type Props = {
   matchId: string;
   halves: { half: Half; videoId: string; duration: number }[];
@@ -28,6 +37,7 @@ type Props = {
   tags: { id: string; name: string; is_active: boolean }[];
   clips: SavedClip[];
   matchPublished: boolean;
+  ai: { suggestions: AiSuggestion[]; working: boolean; hasRun: boolean };
 };
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
@@ -40,7 +50,16 @@ const empty = {
   tagIds: [] as string[],
 };
 
-export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback, tags, clips, matchPublished }: Props) {
+export function ReviewWorkspace({
+  matchId,
+  halves,
+  initialHalf,
+  initialPlayback,
+  tags,
+  clips,
+  matchPublished,
+  ai,
+}: Props) {
   const router = useRouter();
   const [half, setHalf] = useState<Half>(initialHalf);
   const [playback, setPlayback] = useState<Playback>(initialPlayback);
@@ -52,6 +71,8 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fromAi, setFromAi] = useState<AiSuggestion | null>(null);
+  const [hiddenAi, setHiddenAi] = useState<string[]>([]);
 
   const current = halves.find((h) => h.half === half)!;
   const duration = playback.kind === "error" ? current.duration : playback.duration;
@@ -68,6 +89,7 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
     setHalf(h);
     setDraft(empty);
     setEditingId(null);
+    setFromAi(null);
     setFakeTime(0);
     setPlayback(await getPlaybackAction(matchId, h));
   }
@@ -75,7 +97,11 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
   function markStart() {
     setNotice(null);
     const t = Math.round(now() * 10) / 10;
-    setDraft((d) => ({ ...d, start: t, end: d.end !== null && d.end > t ? d.end : null }));
+    setDraft((d) => ({
+      ...d,
+      start: t,
+      end: d.end !== null && d.end > t ? d.end : null,
+    }));
   }
   function markEnd() {
     const t = Math.round(now() * 10) / 10;
@@ -120,19 +146,54 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
       strengthNote: draft.strength,
       workonNote: draft.workon,
       tagIds: draft.tagIds,
+      aiSuggestionId: !editingId && fromAi ? fromAi.id : undefined,
     });
     setBusy(false);
     if (res.error) return setError(res.error);
     setNotice(editingId ? "Clip updated." : "Clip saved.");
+    if (fromAi) setHiddenAi((h) => [...h, fromAi.id]);
     setDraft(empty);
     setEditingId(null);
+    setFromAi(null);
     router.refresh();
+  }
+
+  /** "Use it": put the AI's times and tag into the clip form. The coach writes the notes. */
+  async function takeSuggestion(sg: AiSuggestion) {
+    const h = halves.find((x) => x.videoId === sg.videoId)?.half;
+    if (h && h !== half) await switchHalf(h);
+    setEditingId(null);
+    setError(null);
+    setNotice(null);
+    setFromAi(sg);
+    setDraft({
+      ...empty,
+      start: sg.start,
+      end: sg.end,
+      tagIds: sg.tagId ? [sg.tagId] : [],
+    });
+    setTimeout(() => seek(sg.start), 0);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function dismiss(sg: AiSuggestion) {
+    setHiddenAi((h) => [...h, sg.id]);
+    if (fromAi?.id === sg.id) {
+      setFromAi(null);
+      setDraft(empty);
+    }
+    const res = await dismissAiSuggestionAction(sg.id);
+    if (res.error) {
+      setHiddenAi((h) => h.filter((x) => x !== sg.id));
+      setError(res.error);
+    }
   }
 
   function edit(c: SavedClip) {
     const h = halves.find((x) => x.videoId === c.videoId)?.half;
     if (h && h !== half) switchHalf(h);
     setEditingId(c.id);
+    setFromAi(null);
     setDraft({
       start: c.start,
       end: c.end,
@@ -158,6 +219,7 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
   }
 
   const clipsThisHalf = clips.filter((c) => c.videoId === current.videoId);
+  const aiThisHalf = ai.suggestions.filter((sg) => sg.videoId === current.videoId && !hiddenAi.includes(sg.id));
   const tagName = (id: string) => tags.find((t) => t.id === id)?.name ?? "";
   const timesLocked = editingId !== null && clips.find((c) => c.id === editingId)?.status === "published";
 
@@ -211,7 +273,10 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
           <span
             aria-hidden
             className="pointer-events-none absolute h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-lime shadow-[0_0_0_2px_#0d1411]"
-            style={{ left: `${draft.ring.x * 100}%`, top: `${draft.ring.y * 100}%` }}
+            style={{
+              left: `${draft.ring.x * 100}%`,
+              top: `${draft.ring.y * 100}%`,
+            }}
           />
         )}
       </div>
@@ -231,7 +296,21 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
 
       {
         <section className="space-y-4 rounded-2xl border border-line bg-pitch-raised p-4">
-          <h2 className="font-semibold">{editingId ? "Edit clip" : "New clip"}</h2>
+          <h2 className="font-semibold">
+            {editingId ? "Edit clip" : fromAi ? "New clip from AI suggestion" : "New clip"}
+          </h2>
+          {fromAi && !editingId && (
+            <div className="rounded-xl border border-dashed border-line p-3 text-sm" data-testid="ai-hint">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                AI suggestion (only you see this)
+              </p>
+              <p className="mt-1">{fromAi.note || "Key moment"}</p>
+              <p className="mt-2 text-xs text-muted">
+                Check the times and tag, place the ring, and write your own notes. The AI&apos;s words are never shown
+                to the player.
+              </p>
+            </div>
+          )}
           {matchPublished && !editingId && (
             <p className="text-sm text-muted">
               New clips stay hidden until you press &quot;Publish new clips&quot; below.
@@ -355,6 +434,7 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
                 onClick={() => {
                   setDraft(empty);
                   setEditingId(null);
+                  setFromAi(null);
                   setError(null);
                 }}
                 className="rounded-xl border border-line px-4 py-3 text-sm"
@@ -365,6 +445,60 @@ export function ReviewWorkspace({ matchId, halves, initialHalf, initialPlayback,
           </div>
         </section>
       }
+
+      {ai.hasRun && (
+        <section className="rounded-2xl border border-dashed border-line p-4" aria-label="AI suggestions">
+          <h2 className="font-semibold">
+            AI suggestions · {halfLabels[half]} ({aiThisHalf.length})
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            Only you see these. Nothing reaches the player unless you make it a clip and publish it.
+          </p>
+          {ai.working && (
+            <p className="mt-2 text-sm text-lime">
+              The AI is still looking at this match. Come back to this page in a few minutes.
+            </p>
+          )}
+          {aiThisHalf.length === 0 && !ai.working && (
+            <p className="mt-2 text-sm text-muted">No suggestions left for this half.</p>
+          )}
+          {aiThisHalf.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {aiThisHalf.map((sg) => (
+                <li key={sg.id} className="rounded-xl border border-line bg-pitch p-3 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => seek(sg.start)}
+                      className="font-semibold underline-offset-4 hover:underline"
+                    >
+                      {clock(sg.start)} – {clock(sg.end)}
+                    </button>
+                    {sg.tagId && (
+                      <span className="rounded-full border border-dashed border-line px-2 py-0.5 text-xs">
+                        AI guess: {tagName(sg.tagId)}
+                      </span>
+                    )}
+                  </div>
+                  {sg.note && <p className="mt-1 text-muted">{sg.note}</p>}
+                  <div className="mt-2 flex gap-4">
+                    <button
+                      type="button"
+                      onClick={() => takeSuggestion(sg)}
+                      className="font-semibold text-lime underline"
+                    >
+                      Use it
+                    </button>
+                    <button type="button" onClick={() => dismiss(sg)} className="text-muted underline">
+                      Dismiss
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section>
         <h2 className="font-semibold">

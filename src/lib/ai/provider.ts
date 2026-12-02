@@ -15,10 +15,7 @@ import { keyMomentsRequest, type AiMoment, type TagRef } from "./moments";
  * VIDEO_PROVIDER=fake swaps in a pretend AI for automatic tests (never on Vercel).
  */
 
-export type AiJob =
-  | { state: "running" }
-  | { state: "done"; moments: AiMoment[] }
-  | { state: "failed"; error: string };
+export type AiJob = { state: "running" } | { state: "done"; moments: AiMoment[] } | { state: "failed"; error: string };
 
 export interface AiProvider {
   name: "mux" | "fake";
@@ -48,7 +45,9 @@ class MuxAiProvider implements AiProvider {
     if (!res.ok) {
       let detail = "";
       try {
-        const err = (await res.json()) as { error?: { type?: string; messages?: string[]; message?: string } };
+        const err = (await res.json()) as {
+          error?: { type?: string; messages?: string[]; message?: string };
+        };
         detail = [err.error?.type, err.error?.message, ...(err.error?.messages ?? [])].filter(Boolean).join(": ");
       } catch {
         // no readable body
@@ -71,7 +70,14 @@ class MuxAiProvider implements AiProvider {
     }
     if (data.status === "errored" || data.status === "cancelled") {
       const errors = (data.errors as { message?: string }[] | undefined) ?? [];
-      return { state: "failed", error: errors.map((e) => e.message).filter(Boolean).join("; ") || String(data.status) };
+      return {
+        state: "failed",
+        error:
+          errors
+            .map((e) => e.message)
+            .filter(Boolean)
+            .join("; ") || String(data.status),
+      };
     }
     return { state: "running" };
   }
@@ -96,9 +102,27 @@ class FakeAiProvider implements AiProvider {
     return {
       state: "done",
       moments: [
-        { start_time: 12, end_time: 19, overall_score: 0.9, title: "Shot from the edge of the box", visual_narrative: "Player strikes the ball towards goal." },
-        { start_time: 40, end_time: 46, overall_score: 0.7, title: "Through ball splits the defence", visual_narrative: "A pass between two defenders." },
-        { start_time: 80, end_time: 85, overall_score: 0.5, title: "Players gather near the bench", visual_narrative: "A break in play." },
+        {
+          start_time: 12,
+          end_time: 19,
+          overall_score: 0.9,
+          title: "Shot from the edge of the box",
+          visual_narrative: "Player strikes the ball towards goal.",
+        },
+        {
+          start_time: 40,
+          end_time: 46,
+          overall_score: 0.7,
+          title: "Through ball splits the defence",
+          visual_narrative: "A pass between two defenders.",
+        },
+        {
+          start_time: 80,
+          end_time: 85,
+          overall_score: 0.5,
+          title: "Players gather near the bench",
+          visual_narrative: "A break in play.",
+        },
       ],
     };
   }

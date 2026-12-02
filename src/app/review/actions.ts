@@ -37,6 +37,8 @@ export type ClipInput = {
   strengthNote: string;
   workonNote: string;
   tagIds: string[];
+  /** Set when the coach started this clip from an AI suggestion ("Use it"). */
+  aiSuggestionId?: string;
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -80,16 +82,33 @@ export async function saveClipAction(input: ClipInput): Promise<{ error?: string
     clipId = data.id;
   }
 
-  // Tags: replace this clip's tags with the coach's choice (all coach-confirmed).
-  await supabase.from("clip_tags").delete().eq("clip_id", clipId);
-  if (input.tagIds.length) {
+  // Tags: make the clip's tags match the coach's choice (all coach-confirmed).
+  // Only changes what changed, so a tag the AI suggested keeps that record.
+  const wanted = [...new Set(input.tagIds)].slice(0, 10);
+  const { data: existing } = await supabase.from("clip_tags").select("tag_id").eq("clip_id", clipId);
+  const have = (existing ?? []).map((t) => t.tag_id as string);
+  const removed = have.filter((t) => !wanted.includes(t));
+  const added = wanted.filter((t) => !have.includes(t));
+  if (removed.length) await supabase.from("clip_tags").delete().eq("clip_id", clipId).in("tag_id", removed);
+  if (added.length) {
     const now = new Date().toISOString();
-    const { error } = await supabase
-      .from("clip_tags")
-      .insert(
-        input.tagIds.slice(0, 10).map((tag_id) => ({ clip_id: clipId, tag_id, confirmed_by: me, confirmed_at: now })),
-      );
+    const { error } = await supabase.from("clip_tags").insert(
+      added.map((tag_id) => ({
+        clip_id: clipId,
+        tag_id,
+        confirmed_by: me,
+        confirmed_at: now,
+      })),
+    );
     if (error) return { error: dbMessage(error), clipId };
+  }
+
+  // Started from an AI suggestion: mark it used (and note if the coach kept the AI's tag).
+  if (input.aiSuggestionId) {
+    await supabase.rpc("use_ai_suggestion", {
+      p_suggestion: input.aiSuggestionId,
+      p_clip: clipId,
+    });
   }
   return { clipId };
 }
@@ -122,4 +141,16 @@ export async function getPlaybackAction(matchId: string, half: "first" | "second
   if (half !== "first" && half !== "second") return { kind: "error" as const, message: "Unknown half." };
   const supabase = await createClient();
   return playbackForHalf(supabase, matchId, half);
+}
+
+/** Hide an AI suggestion the coach doesn't want. Only the player's coach can (database rule). */
+export async function dismissAiSuggestionAction(id: string): Promise<{ error?: string }> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ai_suggestions")
+    .update({ status: "dismissed" })
+    .eq("id", id)
+    .select("id");
+  if (error || !data?.length) return { error: "Couldn't dismiss this suggestion." };
+  return {};
 }
