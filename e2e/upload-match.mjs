@@ -45,7 +45,8 @@ async function logIn(browser, email) {
   return page;
 }
 // A pretend video file (the fake service throws the bytes away). ~2 MB.
-const fakeVideo = { name: "test-half.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(2 * 1024 * 1024, 7) };
+// 30 MB: sent as four 8 MB pieces, which the pretend service checks arrive in order with no gaps.
+const fakeVideo = { name: "test-match.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(30 * 1024 * 1024, 7) };
 
 const parent = await makeUser("Morgan");
 const stranger = await makeUser("Stranger");
@@ -109,8 +110,13 @@ try {
   check(await visible(p.getByText(/up to 2 hours/)), "says the limit is 2 hours");
   check((await p.locator("input[type=file]").count()) === 1, "only one video to upload");
   if (process.env.SCREENSHOTS) await p.getByRole("heading", { name: "Full match" }).locator("..").screenshot({ path: "docs/screenshot-full-match-upload.png" });
+  const pieces = [];
+  p.on("response", (r) => {
+    if (r.request().method() === "PUT" && r.url().includes("/api/fake-video-upload/")) pieces.push(r.status());
+  });
   await p.locator("input[type=file]").first().setInputFiles(fakeVideo);
   check(await visible(p.getByText(/Uploaded ✓ · 2 min/), 20000), "the match uploads and shows 'Uploaded ✓ · 2 min'");
+  check(pieces.length === 4 && pieces.every((st) => st === 308 || st === 200), `sent in four 8 MB pieces, in order, none refused (${pieces.join(",")})`);
   check(await visible(p.getByRole("link", { name: "Tap yourself" })), "points to the next step: tap yourself");
 
   const [video] = await api(`/rest/v1/match_videos?match_id=eq.${matchId}&half=eq.full&select=status,provider_asset_id,provider_playback_id`, undefined, "GET");

@@ -10,6 +10,36 @@ import { type Half, halfLabels } from "@/lib/matches";
 
 type Stage = "pick" | "checking" | "uploading" | "offline" | "finishing" | "error";
 
+/** Size of each piece sent to the video service (8 MB). */
+const PIECE_KB = 8 * 1024;
+
+/**
+ * Reads the video a piece at a time, only when the next piece is needed.
+ * Safari on iPhone can otherwise try to hold a multi-GB file in memory and
+ * crash the page (the page then reloads by itself). See
+ * https://bugs.webkit.org/show_bug.cgi?id=272600
+ */
+function pieceByPiece(file: File): File {
+  const slice = file.slice.bind(file);
+  const stream = () => {
+    let offset = 0;
+    return new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          if (offset >= file.size) return controller.close();
+          const end = Math.min(offset + PIECE_KB * 1024, file.size);
+          const bytes = new Uint8Array(await slice(offset, end).arrayBuffer());
+          offset = end;
+          controller.enqueue(bytes);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+  };
+  Object.defineProperty(file, "stream", { value: stream, configurable: true });
+  return file;
+}
+
 /** Reads how long a video is, on the phone, before uploading. */
 function videoMinutes(file: File): Promise<number | null> {
   return new Promise((resolve) => {
@@ -73,7 +103,13 @@ export function HalfUploader({
 
     setStage("uploading");
     setProgress(0);
-    const upload = UpChunk.createUpload({ endpoint: url, file, chunkSize: 30720, attempts: 10 }); // 30 MB pieces
+    const upload = UpChunk.createUpload({
+      endpoint: url,
+      file: pieceByPiece(file),
+      chunkSize: PIECE_KB, // small pieces: phones never hold much of the video in memory
+      attempts: 10,
+      useLargeFileWorkaround: true,
+    });
     uploadRef.current = upload;
     upload.on("progress", (e) => setProgress(Math.floor(e.detail as number)));
     upload.on("offline", () => setStage("offline"));
