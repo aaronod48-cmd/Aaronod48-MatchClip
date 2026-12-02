@@ -4,9 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { getFrameAction, saveTapAction } from "@/app/matches/tap-actions";
 import { Message } from "@/components/ui";
-import { halfLabels } from "@/lib/matches";
+import { halfLabels, type Half } from "@/lib/matches";
 
-type Half = "first" | "second";
 type Props = {
   matchId: string;
   halves: { half: Half; durationSeconds: number }[];

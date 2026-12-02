@@ -1,10 +1,11 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { maxVideoMinutes } from "@/config/formations";
 import { getVideoProvider } from "@/lib/video/provider";
 
 /**
  * Bring the match's videos up to date with the video service: upload
- * finished -> processing -> ready. A half longer than the limit is removed.
+ * finished -> processing -> ready. A video longer than the limit is removed.
  * Only call after checking (as the logged-in person) that they can see the match.
  */
 export async function syncMatchVideos(matchId: string): Promise<void> {
@@ -33,7 +34,7 @@ export async function syncMatchVideos(matchId: string): Promise<void> {
 
       const asset = await provider.getAsset(assetId);
       if (asset.state === "ready") {
-        if (asset.durationSeconds > 60 * 60) {
+        if (asset.durationSeconds > maxVideoMinutes * 60) {
           await provider.deleteAsset(assetId);
           await admin
             .from("match_videos")

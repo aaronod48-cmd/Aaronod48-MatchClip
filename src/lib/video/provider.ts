@@ -56,7 +56,7 @@ class MuxProvider implements VideoProvider {
   async createUpload({ corsOrigin, passthrough }: { corsOrigin: string; passthrough: string }) {
     const data = await this.call("POST", "/video/v1/uploads", {
       cors_origin: corsOrigin,
-      timeout: 6 * 60 * 60, // the upload address works for 6 hours
+      timeout: 24 * 60 * 60, // the upload address works for 24 hours (a full match can be several GB)
       new_asset_settings: {
         playback_policies: ["signed"], // private: only playable with a short-lived signed link
         video_quality: "basic",

@@ -41,8 +41,8 @@ export const formations = {
 export type TeamShape = keyof typeof formations;
 export const teamShapes = Object.keys(formations) as TeamShape[];
 
-/** Each half is uploaded separately (owner's choice), up to this long. */
-export const maxHalfMinutes = 60;
+/** The full match is uploaded as one video (owner's choice), up to this long. */
+export const maxVideoMinutes = 120;
 
 /** The full match video is deleted this many days after the coach publishes; clips are kept. */
 export const fullVideoKeepDays = 60;

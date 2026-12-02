@@ -2,6 +2,7 @@ import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { isFakeVideoAllowed } from "@/lib/video/provider";
 import { signedThumbnailUrl, signingKeyMissing } from "@/lib/video/signing";
+import { type Half } from "@/lib/matches";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -15,7 +16,7 @@ export type FrameResult = { url: string } | { error: string };
 export async function frameFor(
   supabase: Supabase,
   matchId: string,
-  half: "first" | "second",
+  half: Half,
   seconds: number,
   width = 960,
 ): Promise<FrameResult> {

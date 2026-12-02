@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 -- Start with no default coach (everything here is undone at the end).
 update public.app_settings set default_coach_id = null;
-select plan(59);
+select plan(62);
 
 create schema tests;
 create function tests.make_report(p_match uuid) returns void language plpgsql as $f$
@@ -117,21 +117,27 @@ select lives_ok($$insert into tests.ids values ('m_adam', public.create_match((s
   current_date - 1, 'City', '4-4-2', 'Black', 9, 'RST'))$$, 'an adult player creates a match for themselves');
 reset role;
 select results_eq($$select half from public.match_videos where match_id = (select id from tests.ids where name = 'm_kid') order by half$$,
-  array['first', 'second'], 'each match gets a first-half and a second-half video slot');
+  array['full'], 'each new match gets one full-match video slot');
 
 -- ===================== Tap yourself and send to coach =====================
 select tests.login('a0000000-0000-0000-0000-00000000000a');
 select throws_ok($$select public.submit_match((select id from tests.ids where name = 'm_kid'))$$,
   '22023', 'Please tap yourself first.', 'cannot send to the coach before tapping yourself');
-select throws_ok($$select public.set_match_tap((select id from tests.ids where name = 'm_kid'), 'first', 12, 1.5, 0.5)$$,
+select throws_ok($$select public.set_match_tap((select id from tests.ids where name = 'm_kid'), 'first', 12, 0.5, 0.5)$$,
+  '22023', null, 'a tap on a video this match doesn''t have is refused');
+select throws_ok($$select public.set_match_tap((select id from tests.ids where name = 'm_kid'), 'full', 12, 1.5, 0.5)$$,
   '22023', null, 'a tap outside the picture is refused');
-select lives_ok($$select public.set_match_tap((select id from tests.ids where name = 'm_kid'), 'first', 12.5, 0.42, 0.61)$$,
+select lives_ok($$select public.set_match_tap((select id from tests.ids where name = 'm_kid'), 'full', 12.5, 0.42, 0.61)$$,
   'parent taps their child on a frame');
 select throws_ok($$select public.submit_match((select id from tests.ids where name = 'm_kid'))$$,
-  '22023', 'Please upload at least one half first.', 'cannot send to the coach before a half is uploaded');
+  '22023', 'Please upload the match video first.', 'cannot send to the coach before the video is uploaded');
 reset role;
 update public.match_videos set status = 'processing', provider_upload_id = 'up_1', provider_asset_id = 'asset_first'
-  where match_id = (select id from tests.ids where name = 'm_kid') and half = 'first';
+  where match_id = (select id from tests.ids where name = 'm_kid') and half = 'full';
+select lives_ok($$update public.match_videos set duration_seconds = 7200 where match_id = (select id from tests.ids where name = 'm_kid')$$,
+  'a 2-hour full match is accepted');
+select throws_ok($$update public.match_videos set duration_seconds = 7201 where match_id = (select id from tests.ids where name = 'm_kid')$$,
+  '23514', null, 'anything over 2 hours is refused');
 select tests.login('a0000000-0000-0000-0000-00000000000a');
 select lives_ok($$select public.submit_match((select id from tests.ids where name = 'm_kid'))$$, 'match sent to the coach');
 select is((select status from public.matches where id = (select id from tests.ids where name = 'm_kid')), 'waiting_for_coach',
@@ -182,7 +188,7 @@ select throws_ok($$insert into public.clips (match_id, start_seconds, end_second
   '42501', null, 'a parent cannot create clips');
 select throws_ok($$select public.publish_match((select id from tests.ids where name = 'm_kid'))$$,
   '42501', null, 'a parent cannot publish');
-select throws_ok($$select public.set_match_tap((select id from tests.ids where name = 'm_kid'), 'first', 3, 0.5, 0.5)$$,
+select throws_ok($$select public.set_match_tap((select id from tests.ids where name = 'm_kid'), 'full', 3, 0.5, 0.5)$$,
   '22023', null, 'the tap cannot be changed once the coach is reviewing');
 
 -- ===================== Publish =====================

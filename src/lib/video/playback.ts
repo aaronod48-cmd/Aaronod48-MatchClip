@@ -2,6 +2,7 @@ import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { isFakeVideoAllowed } from "@/lib/video/provider";
 import { signMuxToken, signingKeyMissing } from "@/lib/video/signing";
+import { type Half } from "@/lib/matches";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -23,7 +24,7 @@ export type Playback =
 export async function playbackForHalf(
   supabase: Supabase,
   matchId: string,
-  half: "first" | "second",
+  half: Half,
 ): Promise<Playback> {
   const { data: video } = await supabase
     .from("match_videos")

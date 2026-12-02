@@ -5,21 +5,22 @@ import { after } from "next/server";
 import { startAiQuietly } from "@/lib/ai/run";
 import { createClient } from "@/lib/supabase/server";
 import { frameFor, type FrameResult } from "@/lib/video/frames";
+import { isHalf, type Half } from "@/lib/matches";
 
 function dbMessage(error: { code?: string; message: string } | null): string {
   if (error && (error.code === "22023" || error.code === "42501")) return error.message;
   return "Something went wrong. Please try again.";
 }
 
-export async function getFrameAction(matchId: string, half: "first" | "second", seconds: number): Promise<FrameResult> {
-  if (half !== "first" && half !== "second") return { error: "Unknown half." };
+export async function getFrameAction(matchId: string, half: Half, seconds: number): Promise<FrameResult> {
+  if (!isHalf(half)) return { error: "Unknown half." };
   const supabase = await createClient();
   return frameFor(supabase, matchId, half, Number(seconds) || 0);
 }
 
 export async function saveTapAction(
   matchId: string,
-  half: "first" | "second",
+  half: Half,
   seconds: number,
   x: number,
   y: number,

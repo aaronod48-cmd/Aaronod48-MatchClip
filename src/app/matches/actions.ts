@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getVideoProvider } from "@/lib/video/provider";
 import { syncMatchVideos } from "@/lib/video/sync";
+import { type Half, isHalf } from "@/lib/matches";
 
 export type FormState = { error?: string } | undefined;
 
@@ -42,18 +43,19 @@ export async function createMatchAction(_prev: FormState, form: FormData): Promi
 }
 
 /**
- * Get a one-time address for uploading one half straight to the video service.
+ * Get a one-time address for uploading the match video straight to the video service.
  * The database first checks (as the logged-in person) that they may upload.
  */
 export async function startHalfUploadAction(
   matchId: string,
-  half: "first" | "second",
+  half: Half,
 ): Promise<{ url?: string; videoId?: string; error?: string }> {
+  if (!isHalf(half)) return { error: "Unknown video." };
   const supabase = await createClient();
   const { data: videoId, error } = await supabase.rpc("prepare_video_upload", { p_match: matchId, p_half: half });
   if (error || !videoId) return { error: dbMessage(error) };
 
-  await processDeletionsQuietly(); // a retried half's old attempt is deleted at the video service
+  await processDeletionsQuietly(); // a retried upload's old attempt is deleted at the video service
   const provider = getVideoProvider();
   const admin = createAdminClient();
   if (!provider || !admin) {

@@ -42,7 +42,7 @@ try {
   await p.click("form button[type=submit] >> nth=0");
   await p.waitForURL(/\/dashboard/);
 
-  // A match with an uploaded first half.
+  // A match with its full-match video uploaded.
   await p.goto(`${APP}/matches/new?player=${kid.id}`);
   await p.getByLabel("Position").selectOption("RCM");
   await p.getByLabel("Shirt number").fill("8");
@@ -51,9 +51,9 @@ try {
   await p.waitForURL(/\/matches\/[0-9a-f-]{36}$/);
   const matchUrl = p.url();
   const matchId = matchUrl.split("/").pop();
-  check(await gone(p.getByRole("link", { name: "Tap yourself" })), "no 'Tap yourself' before a half is uploaded");
+  check(await gone(p.getByRole("link", { name: "Tap yourself" })), "no 'Tap yourself' before the video is uploaded");
   await p.locator("input[type=file]").first().setInputFiles({ name: "h1.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(1024 * 1024, 1) });
-  check(await visible(p.getByRole("link", { name: "Tap yourself" }), 20000), "'Tap yourself' appears once a half is uploaded");
+  check(await visible(p.getByRole("link", { name: "Tap yourself" }), 20000), "'Tap yourself' appears once the video is uploaded");
   check(await gone(p.getByRole("button", { name: "Send to coach" })), "can't send to the coach before tapping");
   check(await visible(p.getByRole("img", { name: /4-4-2, playing RCM, number 8/ })), "the pitch diagram shows the shape, position and shirt number");
 
@@ -64,7 +64,7 @@ try {
   const save = p.getByRole("button", { name: "That's me. Save" });
   check(await save.isDisabled(), "Save is disabled until you tap yourself");
   await p.getByLabel("Moment in the video").fill("40");
-  check(await visible(p.getByText("0:40 / 2:05")), "the slider picks a moment in the half");
+  check(await visible(p.getByText("0:40 / 2:05")), "the slider picks a moment in the match");
   check(await visible(p.getByRole("img", { name: "Frame at 0:40" })), "the frame changes to that moment");
   const pic = p.getByRole("button", { name: "Tap on yourself in the picture" });
   const box = await pic.boundingBox();
@@ -76,7 +76,7 @@ try {
   check(await visible(p.getByRole("img", { name: "The frame where you tapped yourself" })), "the saved tap is shown on its frame");
 
   const [m1] = await api(`/rest/v1/matches?id=eq.${matchId}&select=tap_half,tap_seconds,tap_x,tap_y,status`, undefined, "GET");
-  check(m1.tap_half === "first" && Number(m1.tap_seconds) === 40 && Math.abs(Number(m1.tap_x) - 0.25) < 0.02 && Math.abs(Number(m1.tap_y) - 0.6) < 0.02,
+  check(m1.tap_half === "full" && Number(m1.tap_seconds) === 40 && Math.abs(Number(m1.tap_x) - 0.25) < 0.02 && Math.abs(Number(m1.tap_y) - 0.6) < 0.02,
     "the database saved the half, moment and where you tapped");
 
   // Send to coach
@@ -85,7 +85,7 @@ try {
   check(await visible(p.getByText("Sent to the coach.")), "sent to coach message");
   check(await visible(p.getByText("Waiting for coach")), "status is now 'Waiting for coach'");
   check(await gone(p.getByRole("link", { name: "Change" })), "the tap can no longer be changed");
-  check(await gone(p.getByText("Choose second half video")), "no more uploads once sent");
+  check(await gone(p.getByText("Choose full match video")), "no more uploads once sent");
   await p.goto(`${matchUrl}/tap`);
   check(await p.waitForURL(matchUrl, { timeout: 8000 }).then(() => true, () => false), "the tap page sends you back to the match once it's with the coach");
   const [m2] = await api(`/rest/v1/matches?id=eq.${matchId}&select=status`, undefined, "GET");

@@ -54,7 +54,7 @@ update public.match_videos set status = 'processing'
   where match_id = '6a000000-0000-0000-0000-000000000001' and half = 'first';
 select tests.login('a6000000-0000-0000-0000-00000000000a');
 select throws_ok($$select public.prepare_video_upload('6a000000-0000-0000-0000-000000000001', 'first')$$,
-  '22023', 'This half is already uploaded.', 'an uploaded half cannot be overwritten');
+  '22023', 'This video is already uploaded.', 'an uploaded video cannot be overwritten');
 
 reset role;
 update public.matches set status = 'waiting_for_coach' where id = '6a000000-0000-0000-0000-000000000001';

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { PitchDiagram } from "@/components/pitch-diagram";
 import { Message, TextLink } from "@/components/ui";
 import { formations, type TeamShape } from "@/config/formations";
-import { formatMatchDate, matchStatusLabels } from "@/lib/matches";
+import { formatMatchDate, matchStatusLabels, type Half } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
 import { checkAiQuietly } from "@/lib/ai/run";
 import { ensureClipAssets } from "@/lib/video/clip-assets";
@@ -133,12 +133,12 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
   };
   if (!videos?.length) return <Message kind="info">No uploaded video for this match.</Message>;
 
-  const tapHalf = (match.tap_half ?? videos[0].half) as "first" | "second";
-  const firstHalf = (videos.some((v) => v.half === tapHalf) ? tapHalf : videos[0].half) as "first" | "second";
+  const tapHalf = (match.tap_half ?? videos[0].half) as Half;
+  const firstHalf = (videos.some((v) => v.half === tapHalf) ? tapHalf : videos[0].half) as Half;
   const [playback, tapFrame] = await Promise.all([
     playbackForHalf(supabase, id, firstHalf),
     match.tap_x !== null
-      ? frameFor(supabase, id, match.tap_half as "first" | "second", Number(match.tap_seconds), 640)
+      ? frameFor(supabase, id, match.tap_half as Half, Number(match.tap_seconds), 640)
       : Promise.resolve(null),
   ]);
 
@@ -208,7 +208,7 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
       <ReviewWorkspace
         matchId={id}
         halves={videos.map((v) => ({
-          half: v.half as "first" | "second",
+          half: v.half as Half,
           videoId: v.id,
           duration: Number(v.duration_seconds ?? 0),
         }))}

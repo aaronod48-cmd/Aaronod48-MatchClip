@@ -88,13 +88,17 @@ try {
   check(await visible(p.getByText("Right winger")), "match page shows the position in plain English");
   check(await visible(p.getByText("Not sent yet")), "match status is 'Not sent yet'");
 
-  // ---- Upload the first half ----
+  // ---- Upload the full match (one video) ----
+  check(await visible(p.getByRole("heading", { name: "Full match" })), "one 'Full match' upload box");
+  check(await gone(p.getByText("Second half")), "no separate halves");
+  check(await visible(p.getByText(/up to 2 hours/)), "says the limit is 2 hours");
+  check((await p.locator("input[type=file]").count()) === 1, "only one video to upload");
+  if (process.env.SCREENSHOTS) await p.getByRole("heading", { name: "Full match" }).locator("..").screenshot({ path: "docs/screenshot-full-match-upload.png" });
   await p.locator("input[type=file]").first().setInputFiles(fakeVideo);
-  check(await visible(p.getByText(/Uploaded ✓ · 2 min/), 20000), "first half uploads and shows 'Uploaded ✓ · 2 min'");
-  check(await visible(p.getByText("Choose second half video")), "second half can still be uploaded");
+  check(await visible(p.getByText(/Uploaded ✓ · 2 min/), 20000), "the match uploads and shows 'Uploaded ✓ · 2 min'");
   check(await visible(p.getByRole("link", { name: "Tap yourself" })), "points to the next step: tap yourself");
 
-  const [video] = await api(`/rest/v1/match_videos?match_id=eq.${matchId}&half=eq.first&select=status,provider_asset_id,provider_playback_id`, undefined, "GET");
+  const [video] = await api(`/rest/v1/match_videos?match_id=eq.${matchId}&half=eq.full&select=status,provider_asset_id,provider_playback_id`, undefined, "GET");
   check(video.status === "ready" && video.provider_asset_id && video.provider_playback_id, "the database records the video as ready, with its ids");
 
   // ---- The match shows on the child's page ----

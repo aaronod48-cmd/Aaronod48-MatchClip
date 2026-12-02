@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ensureClipAssets } from "@/lib/video/clip-assets";
 import { playbackForHalf } from "@/lib/video/playback";
+import { isHalf, type Half } from "@/lib/matches";
 
 function dbMessage(error: { code?: string; message: string } | null): string {
   // Our own database checks give plain-English messages; technical ones are replaced.
@@ -137,8 +138,8 @@ export async function publishAction(_prev: PublishState, form: FormData): Promis
 }
 
 /** Switch the review player to another half (a fresh private link; logged for minors). */
-export async function getPlaybackAction(matchId: string, half: "first" | "second") {
-  if (half !== "first" && half !== "second") return { kind: "error" as const, message: "Unknown half." };
+export async function getPlaybackAction(matchId: string, half: Half) {
+  if (!isHalf(half)) return { kind: "error" as const, message: "Unknown half." };
   const supabase = await createClient();
   return playbackForHalf(supabase, matchId, half);
 }

@@ -31,8 +31,11 @@ export type SuggestionItem = {
 /** Clip length the coach usually wants (seconds). */
 export const MIN_CLIP_SECONDS = 4;
 export const MAX_CLIP_SECONDS = 30;
-/** Never flood the coach: at most this many suggestions per half. */
+/** Never flood the coach: at most this many suggestions per video. */
 export const MAX_SUGGESTIONS_PER_HALF = 15;
+/** A full match is one video, so it gets more (Mux's maximum is 25). */
+export const MAX_SUGGESTIONS_FULL_MATCH = 25;
+export const maxMomentsFor = (half: string) => (half === "full" ? MAX_SUGGESTIONS_FULL_MATCH : MAX_SUGGESTIONS_PER_HALF);
 
 /** Football words that point to each starter tag (matched as whole words, any case). */
 export const TAG_KEYWORDS: Record<string, string[]> = {
@@ -211,6 +214,7 @@ export function momentsToSuggestions(
   moments: AiMoment[],
   tags: TagRef[],
   durationSeconds: number | null,
+  maxSuggestions: number = MAX_SUGGESTIONS_PER_HALF,
 ): SuggestionItem[] {
   const items: (SuggestionItem & { score: number })[] = [];
   for (const m of moments ?? []) {
@@ -225,17 +229,17 @@ export function momentsToSuggestions(
   }
   return items
     .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_SUGGESTIONS_PER_HALF)
+    .slice(0, maxSuggestions)
     .sort((a, b) => a.start - b.start)
     .map(({ start, end, tag_id, note }) => ({ start, end, tag_id, note }));
 }
 
 /** What we ask the AI service for (Mux AI "find key moments"). */
-export function keyMomentsRequest(assetId: string, tags: TagRef[]) {
+export function keyMomentsRequest(assetId: string, tags: TagRef[], maxMoments: number = MAX_SUGGESTIONS_PER_HALF) {
   return {
     parameters: {
       asset_id: assetId,
-      max_moments: MAX_SUGGESTIONS_PER_HALF,
+      max_moments: Math.min(25, maxMoments),
       use_shots: true, // match videos rarely have useful speech: judge by what's on screen
       target_duration: { min: MIN_CLIP_SECONDS, max: 20 },
       output_steering: {

@@ -6,6 +6,7 @@ import { AuthShell, Message, TextLink } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import { syncMatchVideos } from "@/lib/video/sync";
 import { TapYourself } from "./tap-yourself";
+import { type Half } from "@/lib/matches";
 
 export const metadata: Metadata = { title: "Tap yourself" };
 
@@ -34,7 +35,7 @@ async function Tap({ params }: { params: Params }) {
     .eq("status", "ready")
     .order("half");
   const halves = (videos ?? []).map((v) => ({
-    half: v.half as "first" | "second",
+    half: v.half as Half,
     durationSeconds: Number(v.duration_seconds ?? 0),
   }));
 
@@ -64,7 +65,7 @@ async function Tap({ params }: { params: Params }) {
         initial={
           match.tap_half && match.tap_x !== null
             ? {
-                half: match.tap_half as "first" | "second",
+                half: match.tap_half as Half,
                 seconds: Number(match.tap_seconds),
                 x: Number(match.tap_x),
                 y: Number(match.tap_y),

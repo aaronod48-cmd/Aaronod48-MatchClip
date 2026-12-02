@@ -6,6 +6,7 @@ import {
   fitClip,
   guessTag,
   keyMomentsRequest,
+  maxMomentsFor,
   momentsToSuggestions,
 } from "@/lib/ai/moments";
 
@@ -83,6 +84,16 @@ describe("turning moments into suggestions", () => {
   });
   it("drops moments outside the video", () => {
     expect(momentsToSuggestions([{ start_time: 900, end_time: 905 }], tags, 600)).toEqual([]);
+  });
+});
+
+describe("full match videos", () => {
+  it("allow up to 25 suggestions (Mux's maximum), halves 15", () => {
+    expect(maxMomentsFor("full")).toBe(25);
+    expect(maxMomentsFor("first")).toBe(15);
+    expect(keyMomentsRequest("a", [], maxMomentsFor("full")).parameters.max_moments).toBe(25);
+    const moments = Array.from({ length: 30 }, (_, i) => ({ start_time: i * 100, end_time: i * 100 + 8, overall_score: 0.5 }));
+    expect(momentsToSuggestions(moments, [], 7200, 25)).toHaveLength(25);
   });
 });
 

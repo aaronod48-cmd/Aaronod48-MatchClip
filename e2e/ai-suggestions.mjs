@@ -65,9 +65,9 @@ await api("/rest/v1/coach_assignments", [{ coach_id: coach.id, player_id: adult.
 const today = new Date().toISOString().slice(0, 10);
 const [ma, mt] = await api("/rest/v1/matches", [adult, teen].map((p) => ({
   player_id: p.id, match_date: today, opponent: "Rovers", team_shape: "4-4-2", kit_colour: "Red", shirt_number: 9,
-  position: "RST", tap_half: "first", tap_seconds: 20, tap_x: 0.4, tap_y: 0.5, status: "uploading",
+  position: "RST", tap_half: "full", tap_seconds: 20, tap_x: 0.4, tap_y: 0.5, status: "uploading",
 })));
-await api("/rest/v1/match_videos", [ma, mt].flatMap((m) => ["first", "second"].map((half) => ({
+await api("/rest/v1/match_videos", [ma, mt].flatMap((m) => ["full"].map((half) => ({
   match_id: m.id, half, provider: "fake", provider_asset_id: `fake-asset-${half}-${m.id}`,
   provider_playback_id: `fake-playback-${half}-${m.id}`, status: "ready", duration_seconds: 125,
 }))));
@@ -86,9 +86,9 @@ try {
   await a.waitForURL(/sent=1/);
   const runs = await poll(async () => {
     const r = await api(`/rest/v1/ai_runs?match_id=eq.${ma.id}&select=status,provider,provider_job`, undefined, "GET");
-    return r.length === 2 && r.every((x) => x.provider_job) ? r : null;
+    return r.length === 1 && r.every((x) => x.provider_job) ? r : null;
   });
-  check(Boolean(runs), "sending the adult's match starts AI on both halves");
+  check(Boolean(runs), "sending the adult's match starts AI on the full match");
   check(runs?.every((r) => r.provider === "fake" && r.status === "started"), "using the pretend AI, still working");
 
   // ---- The parent sends the teen's match ----
@@ -108,15 +108,15 @@ try {
   await c.goto(`${APP}/review/${ma.id}`); // 2nd check: done
   const sugg = await poll(async () => {
     const s = await api(`/rest/v1/ai_suggestions?match_id=eq.${ma.id}&select=start_seconds,end_seconds,note,status,tags(name)&order=start_seconds`, undefined, "GET");
-    return s.length === 6 ? s : null;
+    return s.length === 3 ? s : null;
   });
-  check(Boolean(sugg), "6 suggestions stored (3 per half)");
-  check(sugg?.filter((s) => s.tags?.name === "Shooting").length === 2, "the shot is tagged Shooting");
-  check(sugg?.filter((s) => s.tags?.name === "Passing").length === 2, "the through ball is tagged Passing");
-  check(sugg?.filter((s) => s.tags === null).length === 2, "a moment with no football words is left untagged");
+  check(Boolean(sugg), "3 suggestions stored");
+  check(sugg?.filter((s) => s.tags?.name === "Shooting").length === 1, "the shot is tagged Shooting");
+  check(sugg?.filter((s) => s.tags?.name === "Passing").length === 1, "the through ball is tagged Passing");
+  check(sugg?.filter((s) => s.tags === null).length === 1, "a moment with no football words is left untagged");
   check(sugg?.every((s) => s.status === "pending"), "all waiting for the coach");
   const done = await api(`/rest/v1/ai_runs?match_id=eq.${ma.id}&select=status`, undefined, "GET");
-  check(done.every((r) => r.status === "done"), "both AI runs marked done");
+  check(done.every((r) => r.status === "done"), "the AI run is marked done");
 
   // ---- The player never sees AI output ----
   await a.goto(`${APP}/matches/${ma.id}`);
@@ -125,16 +125,16 @@ try {
 
   // ---- Opening the review again does not analyse twice ----
   const allRuns = await api(`/rest/v1/ai_runs?match_id=eq.${ma.id}&select=id`, undefined, "GET");
-  check(allRuns.length === 2, "each half analysed only once");
+  check(allRuns.length === 1, "the match is analysed only once");
 
   // ===================== Step 3: the coach's review screen =====================
   await c.goto(`${APP}/review/${ma.id}`);
   const box = c.getByRole("region", { name: "AI suggestions" });
-  check(await visible(box.getByText("AI suggestions · First half (3)")), "coach sees 3 AI suggestions for the first half");
+  check(await visible(box.getByText("AI suggestions · Full match (3)")), "coach sees 3 AI suggestions for the full match");
   check(await visible(box.getByText("AI guess: Shooting")), "with the AI's tag guess");
   if (process.env.SCREENSHOTS) await box.screenshot({ path: "docs/screenshot-ai-suggestions.png" });
   await box.locator("li", { hasText: "Players gather near the bench" }).getByRole("button", { name: "Dismiss" }).click();
-  await poll(async () => (await box.getByText("AI suggestions · First half (2)").count()) > 0, 5000);
+  await poll(async () => (await box.getByText("AI suggestions · Full match (2)").count()) > 0, 5000);
   const dismissed = await poll(async () => {
     const r = await api(`/rest/v1/ai_suggestions?match_id=eq.${ma.id}&status=eq.dismissed&select=id`, undefined, "GET");
     return r.length === 1;
@@ -172,7 +172,7 @@ try {
   check(after.find((t) => t.tags.name === "Shooting")?.source === "ai", "editing the clip keeps the AI-suggested record");
 
   await c.reload();
-  check(await visible(c.getByRole("region", { name: "AI suggestions" }).getByText("AI suggestions · First half (1)")), "only the untouched suggestion is left");
+  check(await visible(c.getByRole("region", { name: "AI suggestions" }).getByText("AI suggestions · Full match (1)")), "only the untouched suggestion is left");
 
   // ===================== Step 3: the admin's AI page =====================
   // The owner is both admin and coach: the admin only sees matches of players they coach.
@@ -188,7 +188,7 @@ try {
   await ad.locator("li", { hasText: `Teen${S}` }).getByRole("button", { name: "Remove" }).click();
   await ad.waitForURL(/msg=removed/);
   check((await api(`/rest/v1/ai_testing_players?player_id=eq.${teen.id}`, undefined, "GET")).length === 0, "admin removes the teen from the list");
-  check(await visible(ad.getByText("6 suggestions")), "the adult's match shows its suggestions");
+  check(await visible(ad.getByText("3 suggestions")), "the adult's match shows its suggestions");
   if (process.env.SCREENSHOTS) await ad.screenshot({ path: "docs/screenshot-ai-admin.png", fullPage: true });
   await ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "Rovers" }).getByRole("button", { name: "Run AI now" }).click();
   await ad.waitForURL(/msg=nothing/);

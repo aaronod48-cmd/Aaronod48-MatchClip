@@ -19,7 +19,7 @@ export type AiJob = { state: "running" } | { state: "done"; moments: AiMoment[] 
 
 export interface AiProvider {
   name: "mux" | "fake";
-  startKeyMoments(assetId: string, tags: TagRef[]): Promise<string>;
+  startKeyMoments(assetId: string, tags: TagRef[], maxMoments: number): Promise<string>;
   getJob(jobId: string): Promise<AiJob>;
 }
 
@@ -57,8 +57,8 @@ class MuxAiProvider implements AiProvider {
     return ((await res.json()) as { data: Record<string, unknown> }).data;
   }
 
-  async startKeyMoments(assetId: string, tags: TagRef[]) {
-    const data = await this.call("POST", `/robots/v1/jobs/${WORKFLOW}`, keyMomentsRequest(assetId, tags));
+  async startKeyMoments(assetId: string, tags: TagRef[], maxMoments: number) {
+    const data = await this.call("POST", `/robots/v1/jobs/${WORKFLOW}`, keyMomentsRequest(assetId, tags, maxMoments));
     return String(data.id);
   }
 

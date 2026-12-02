@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAiProvider } from "./provider";
-import { momentsToSuggestions, type TagRef } from "./moments";
+import { maxMomentsFor, momentsToSuggestions, type TagRef } from "./moments";
 
 /**
  * Running AI on a match, from the server only.
@@ -16,7 +16,8 @@ import { momentsToSuggestions, type TagRef } from "./moments";
  * Suggestions are only ever shown to the player's coach.
  */
 
-const HALVES = ["first", "second"] as const;
+/** "full" for new matches; "first"/"second" for matches uploaded as halves before 3 Dec 2026. */
+const HALVES = ["full", "first", "second"] as const;
 /** Give up on a job the AI service hasn't finished in this time. */
 const GIVE_UP_AFTER_MS = 3 * 60 * 60 * 1000;
 /** A run that never got a job id (the server stopped halfway) is closed after this. */
@@ -69,7 +70,7 @@ export async function startAiForMatch(matchId: string): Promise<StartResult> {
     if (!run) continue;
 
     try {
-      const jobId = await ai.startKeyMoments(run.provider_asset_id, await activeTags(admin));
+      const jobId = await ai.startKeyMoments(run.provider_asset_id, await activeTags(admin), maxMomentsFor(half));
       await admin.from("ai_runs").update({ provider: ai.name, provider_job: jobId }).eq("id", run.run_id);
       result.started++;
     } catch (e) {
@@ -95,7 +96,7 @@ export async function checkAiRuns(matchId?: string): Promise<CheckResult> {
 
   let query = admin
     .from("ai_runs")
-    .select("id, provider, provider_job, requested_at, match_videos(duration_seconds)")
+    .select("id, provider, provider_job, requested_at, match_videos(half, duration_seconds)")
     .eq("status", "started")
     .order("requested_at")
     .limit(50);
@@ -109,7 +110,7 @@ export async function checkAiRuns(matchId?: string): Promise<CheckResult> {
     provider: string;
     provider_job: string | null;
     requested_at: string;
-    match_videos: { duration_seconds: number | null } | null;
+    match_videos: { half: string; duration_seconds: number | null } | null;
   }[]) {
     const age = Date.now() - new Date(run.requested_at).getTime();
     const fail = async (why: string) => {
@@ -130,7 +131,12 @@ export async function checkAiRuns(matchId?: string): Promise<CheckResult> {
     try {
       const job = await ai.getJob(run.provider_job);
       if (job.state === "done") {
-        const items = momentsToSuggestions(job.moments, tags, run.match_videos?.duration_seconds ?? null);
+        const items = momentsToSuggestions(
+          job.moments,
+          tags,
+          run.match_videos?.duration_seconds ?? null,
+          maxMomentsFor(run.match_videos?.half ?? "full"),
+        );
         const { error } = await admin.rpc("save_ai_suggestions", {
           p_run: run.id,
           p_items: items,

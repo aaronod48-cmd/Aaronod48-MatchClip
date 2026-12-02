@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { formations, fullVideoKeepDays, maxHalfMinutes } from "@/config/formations";
+import { formations, fullVideoKeepDays, maxVideoMinutes } from "@/config/formations";
 
 const sql = readdirSync("supabase/migrations")
   .sort()
@@ -8,7 +8,7 @@ const sql = readdirSync("supabase/migrations")
   .join("\n");
 
 function lastDefinition(fn: string) {
-  const matches = [...sql.matchAll(new RegExp(`function private\\.${fn}\\([^)]*\\)[\\s\\S]*?\\$\\$([\\s\\S]*?)\\$\\$`, "gi"))];
+  const matches = [...sql.matchAll(new RegExp(`create (?:or replace )?function private\\.${fn}\\([^)]*\\)[\\s\\S]*?\\$\\$([\\s\\S]*?)\\$\\$`, "gi"))];
   return matches.at(-1)?.[1] ?? "";
 }
 
@@ -34,6 +34,6 @@ describe("team shapes match the database", () => {
 
   it("keeps the same video rules as the database", () => {
     expect(lastDefinition("full_video_keep_days")).toContain(`select ${fullVideoKeepDays}`);
-    expect(lastDefinition("max_half_seconds")).toContain(`select ${maxHalfMinutes} * 60`);
+    expect(lastDefinition("max_video_seconds")).toContain(`select ${maxVideoMinutes} * 60`);
   });
 });

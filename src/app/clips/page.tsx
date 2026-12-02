@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AuthShell, TextLink } from "@/components/ui";
-import { formatMatchDate, halfLabels } from "@/lib/matches";
+import { formatMatchDate, halfLabels, type Half } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Search clips" };
@@ -18,7 +18,7 @@ type Hit = {
     workon_note: string | null;
     status: string;
     match_id: string;
-    match_videos: { half: "first" | "second" } | null;
+    match_videos: { half: Half } | null;
     matches: { match_date: string; opponent: string | null; players: { first_name: string } | null } | null;
   } | null;
 };
@@ -100,7 +100,7 @@ async function Results({ searchParams }: { searchParams: Search }) {
                       {c.status === "draft" && <span className="text-xs text-workon">Draft</span>}
                     </div>
                     <p className="text-xs text-muted">
-                      {c.match_videos ? `${halfLabels[c.match_videos.half]} · ` : ""}
+                      {c.match_videos && c.match_videos.half !== "full" ? `${halfLabels[c.match_videos.half]} · ` : ""}
                       {clock(Number(c.start_seconds))}
                     </p>
                     {c.strength_note && <p className="text-sm text-lime">{c.strength_note}</p>}

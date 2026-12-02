@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { halfUploadedAction, startHalfUploadAction } from "@/app/matches/actions";
 import { Message } from "@/components/ui";
-import { maxHalfMinutes } from "@/config/formations";
-import { halfLabels } from "@/lib/matches";
+import { maxVideoMinutes } from "@/config/formations";
+import { type Half, halfLabels } from "@/lib/matches";
 
 type Stage = "pick" | "checking" | "uploading" | "offline" | "finishing" | "error";
 
@@ -34,14 +34,14 @@ export function HalfUploader({
   failed,
 }: {
   matchId: string;
-  half: "first" | "second";
+  half: Half;
   failed: boolean;
 }) {
   const router = useRouter();
   const [stage, setStage] = useState<Stage>("pick");
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(
-    failed ? `The last upload didn't work, or was longer than ${maxHalfMinutes} minutes. Please try again.` : null,
+    failed ? `The last upload didn't work, or was longer than ${maxVideoMinutes / 60} hours. Please try again.` : null,
   );
   const uploadRef = useRef<UpChunk | null>(null);
 
@@ -58,10 +58,10 @@ export function HalfUploader({
     if (!file.type.startsWith("video/")) return setError("Please choose a video file.");
     setStage("checking");
     const minutes = await videoMinutes(file);
-    if (minutes !== null && minutes > maxHalfMinutes) {
+    if (minutes !== null && minutes > maxVideoMinutes) {
       setStage("pick");
       return setError(
-        `This video is ${Math.round(minutes)} minutes long. Each half can be up to ${maxHalfMinutes} minutes.`,
+        `This video is ${Math.round(minutes)} minutes long. A match video can be up to ${maxVideoMinutes / 60} hours.`,
       );
     }
 
@@ -100,7 +100,7 @@ export function HalfUploader({
             ? "Upload complete. Finishing off…"
             : stage === "offline"
               ? `No connection. Paused at ${progress}%. It will carry on by itself when you're back online.`
-              : `Uploading ${halfLabels[half].toLowerCase()}: ${progress}%. Keep this page open.`}
+              : `Uploading ${halfLabels[half].toLowerCase()}: ${progress}%. Keep this page open (a full match can take a while).`}
         </p>
         {stage !== "finishing" && (
           <button
@@ -140,7 +140,8 @@ export function HalfUploader({
         />
       </label>
       <p className="text-xs text-muted">
-        Up to {maxHalfMinutes} minutes. Use test videos only while we&apos;re building.
+        The whole match in one video, up to {maxVideoMinutes / 60} hours. Big files: use Wi-Fi, keep the phone plugged
+        in and this page open. If the upload pauses, it carries on where it stopped.
       </p>
     </div>
   );

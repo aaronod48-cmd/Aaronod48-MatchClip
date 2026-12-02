@@ -1,5 +1,5 @@
 import { ClipPlayer } from "@/components/clip-player";
-import { halfLabels } from "@/lib/matches";
+import { halfLabels, type Half } from "@/lib/matches";
 import type { createClient } from "@/lib/supabase/server";
 import { ensureClipAssets } from "@/lib/video/clip-assets";
 import { playbackForClip } from "@/lib/video/playback";
@@ -59,7 +59,7 @@ export async function YourClips({
       {sorted.length === 0 && <p className="text-sm text-muted">No clips yet.</p>}
       <ol className="space-y-6">
         {sorted.map((c, i) => {
-          const half = (c.match_videos as unknown as { half: "first" | "second" } | null)?.half;
+          const half = (c.match_videos as unknown as { half: Half } | null)?.half;
           const tags = (
             (c.clip_tags as unknown as {
               confirmed_by: string | null;
@@ -75,7 +75,7 @@ export async function YourClips({
               <div className="flex items-center justify-between text-sm">
                 <span className="font-semibold">{label}</span>
                 <span className="text-muted">
-                  {half ? `${halfLabels[half]} · ` : ""}
+                  {half && half !== "full" ? `${halfLabels[half]} · ` : ""}
                   {clock(Number(c.start_seconds))}
                 </span>
               </div>

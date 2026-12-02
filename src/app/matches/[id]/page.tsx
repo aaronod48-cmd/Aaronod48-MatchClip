@@ -5,7 +5,7 @@ import Link from "next/link";
 import { PitchDiagram } from "@/components/pitch-diagram";
 import { AuthShell, Message, TextLink } from "@/components/ui";
 import { formations, type TeamShape } from "@/config/formations";
-import { formatMatchDate, halfLabels, matchStatusLabels } from "@/lib/matches";
+import { formatMatchDate, halfLabels, matchStatusLabels, type Half, isHalf, halfOrder } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
 import { frameFor } from "@/lib/video/frames";
 import { syncMatchVideos } from "@/lib/video/sync";
@@ -52,7 +52,7 @@ async function Match({ params, searchParams }: { params: Params; searchParams: S
   const canUpload = match.status === "uploading";
   const { data: viewer } = await supabase.from("profiles").select("role").eq("id", claims.claims.sub).maybeSingle();
   const canSetFocus = viewer?.role === "parent" || viewer?.role === "player";
-  // Clip numbers as shown on the page (first half, then second; by time) for the "Shared links" list.
+  // Clip numbers as shown on the page (by time; for older matches, first half then second) for the "Shared links" list.
   const { data: publishedClips } = await supabase
     .from("clips")
     .select("id, start_seconds, match_videos(half)")
@@ -69,12 +69,16 @@ async function Match({ params, searchParams }: { params: Params; searchParams: S
       .sort((a, b) => a.key - b.key)
       .map((c, i) => [c.id, i + 1] as const),
   );
+  // New matches have one "full" video; matches from before 3 Dec 2026 have two halves.
+  const videoSlots: Half[] = videos?.length
+    ? (videos.map((v) => v.half).filter(isHalf) as Half[]).sort((a, b) => halfOrder[a] - halfOrder[b])
+    : ["full"];
   const anyUploaded = (videos ?? []).some((v) => v.status === "processing" || v.status === "ready");
   const anyReady = (videos ?? []).some((v) => v.status === "ready");
   const hasTap = match.tap_half !== null && match.tap_x !== null;
   // The saved tap, shown on its frame (a private, short-lived image).
   const tapFrame = hasTap
-    ? await frameFor(supabase, match.id, match.tap_half as "first" | "second", Number(match.tap_seconds), 640)
+    ? await frameFor(supabase, match.id, match.tap_half as Half, Number(match.tap_seconds), 640)
     : null;
 
   return (
@@ -134,7 +138,7 @@ async function Match({ params, searchParams }: { params: Params; searchParams: S
         </dl>
       </div>
 
-      {(["first", "second"] as const).map((half) => {
+      {videoSlots.map((half) => {
         const v = videos?.find((x) => x.half === half);
         const done = v?.status === "processing" || v?.status === "ready";
         return (
@@ -196,7 +200,7 @@ async function Match({ params, searchParams }: { params: Params; searchParams: S
         )}
         {canUpload && !anyReady && (
           <p className="mt-1 text-muted">
-            {anyUploaded ? "Your video is being prepared. Refresh in a minute." : "Upload at least one half first."}
+            {anyUploaded ? "Your video is being prepared. Refresh in a minute." : "Upload the match video first."}
           </p>
         )}
       </section>

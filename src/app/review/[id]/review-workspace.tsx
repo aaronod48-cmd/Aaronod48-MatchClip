@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { deleteClipAction, dismissAiSuggestionAction, getPlaybackAction, saveClipAction } from "@/app/review/actions";
 import { Message } from "@/components/ui";
-import { halfLabels } from "@/lib/matches";
+import { halfLabels, type Half } from "@/lib/matches";
 import type { Playback } from "@/lib/video/playback";
 
-type Half = "first" | "second";
 export type SavedClip = {
   id: string;
   videoId: string | null;
