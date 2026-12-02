@@ -44,7 +44,7 @@ try {
 
   // A match with its full-match video uploaded.
   await p.goto(`${APP}/matches/new?player=${kid.id}`);
-  await p.getByLabel("Position").selectOption("RCM");
+  await p.getByRole("button", { name: "Right centre midfield", exact: true }).click();
   await p.getByLabel("Shirt number").fill("8");
   await p.getByLabel("Kit colour").fill("Yellow shirt, blue shorts");
   await p.getByRole("button", { name: "Next: upload the video" }).click();
@@ -55,7 +55,7 @@ try {
   await p.locator("input[type=file]").first().setInputFiles({ name: "h1.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(1024 * 1024, 1) });
   check(await visible(p.getByRole("link", { name: "Tap yourself" }), 20000), "'Tap yourself' appears once the video is uploaded");
   check(await gone(p.getByRole("button", { name: "Send to coach" })), "can't send to the coach before tapping");
-  check(await visible(p.getByRole("img", { name: /4-4-2, playing RCM, number 8/ })), "the pitch diagram shows the shape, position and shirt number");
+  check(await visible(p.getByRole("img", { name: /4-4-2, playing Right centre midfield, number 8/ })), "the pitch diagram shows the shape, position and shirt number");
 
   // Tap yourself
   await p.getByRole("link", { name: "Tap yourself" }).click();

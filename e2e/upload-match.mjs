@@ -74,12 +74,25 @@ try {
   await p.waitForURL(/\/matches\/new\?player=/);
   check(await gone(p.getByText(noConsent.first_name)), "the new-match form only offers children with consent");
   await p.getByLabel("Opponent (optional)").fill("Rovers");
-  await p.getByRole("button", { name: "4-3-3" }).click();
+  // Typed formation: a wrong one is explained, a typed one draws its positions, quick buttons fill it in.
+  const formation = p.getByLabel("Your team's formation");
+  await formation.fill("4-4-4");
+  check(await visible(p.getByText(/That adds up to 12 outfield players/)), "a formation that doesn't add up is explained");
+  await formation.fill("4 2 3 1");
+  check(await visible(p.getByRole("button", { name: "Attacking midfield", exact: true })), "a typed 4-2-3-1 shows its positions on the pitch");
+  if (process.env.SCREENSHOTS) {
+    await p.getByRole("button", { name: "Attacking midfield", exact: true }).click();
+    await p.getByText("Your team's formation").locator("../..").locator("..").screenshot({ path: "docs/screenshot-typed-formation.png" });
+  }
+  check(await visible(p.getByRole("button", { name: "2-3-1 (7-a-side)" })), "there are quick buttons, including small-sided");
+  await p.getByRole("button", { name: "4-3-3", exact: true }).click();
+  check((await formation.inputValue()) === "4-3-3", "a quick button fills in the formation");
   await p.getByLabel("Shirt number").fill("7");
   await p.getByLabel("Kit colour").fill("Red shirt, white shorts");
   await p.getByRole("button", { name: "Next: upload the video" }).click();
   check(await visible(p.getByText("Please choose your position.")), "the database asks for a position if it's missing");
-  await p.getByLabel("Position").selectOption("RW");
+  await p.getByRole("button", { name: "Right winger", exact: true }).click();
+  check(await visible(p.getByText("Right winger")), "tapping a spot shows the position's name");
   await p.getByRole("button", { name: "Next: upload the video" }).click();
   await p.waitForURL(/\/matches\/[0-9a-f-]{36}$/);
   const matchUrl = p.url();
@@ -87,6 +100,8 @@ try {
   check(await visible(p.getByText("v Rovers")), "match page shows the opponent");
   check(await visible(p.getByText("Right winger")), "match page shows the position in plain English");
   check(await visible(p.getByText("Not sent yet")), "match status is 'Not sent yet'");
+  const [saved] = await api(`/rest/v1/matches?id=eq.${matchId}&select=team_shape,position`, undefined, "GET");
+  check(saved.team_shape === "4-3-3" && saved.position === "3.3", "the database saved the formation and position");
 
   // ---- Upload the full match (one video) ----
   check(await visible(p.getByRole("heading", { name: "Full match" })), "one 'Full match' upload box");

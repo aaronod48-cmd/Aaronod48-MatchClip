@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PitchDiagram } from "@/components/pitch-diagram";
 import { Message, TextLink } from "@/components/ui";
-import { formations, type TeamShape } from "@/config/formations";
+import { positionLabel } from "@/config/formations";
 import { formatMatchDate, matchStatusLabels, type Half } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
 import { checkAiQuietly } from "@/lib/ai/run";
@@ -160,7 +160,7 @@ async function Review({ params, searchParams }: { params: Params; searchParams: 
     status: c.status,
     tagIds: ((c.clip_tags as { tag_id: string }[] | null) ?? []).map((t) => t.tag_id),
   }));
-  const position = formations[match.team_shape as TeamShape]?.find((p) => p.code === match.position)?.label;
+  const position = positionLabel(match.team_shape, match.position);
   const published = match.status === "published";
   const drafts = saved.filter((c) => c.status === "draft").length;
 

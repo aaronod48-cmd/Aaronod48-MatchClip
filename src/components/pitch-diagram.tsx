@@ -1,4 +1,4 @@
-import { formations, type TeamShape } from "@/config/formations";
+import { positionLabel, positionsForMatch } from "@/config/formations";
 
 /**
  * A small pitch (own goal at the bottom) showing the team's shape, with the
@@ -13,7 +13,7 @@ export function PitchDiagram({
   position: string;
   shirtNumber: number;
 }) {
-  const spots = formations[shape as TeamShape] ?? [];
+  const spots = positionsForMatch(shape, position);
   const W = 200;
   const H = 280;
   return (
@@ -21,7 +21,7 @@ export function PitchDiagram({
       viewBox={`0 0 ${W} ${H}`}
       className="h-auto w-full max-w-[220px]"
       role="img"
-      aria-label={`${shape}, playing ${position}, number ${shirtNumber}`}
+      aria-label={`${shape}, playing ${positionLabel(shape, position) ?? position}, number ${shirtNumber}`}
     >
       <rect x="4" y="4" width={W - 8} height={H - 8} rx="6" fill="#16201b" stroke="#26332c" strokeWidth="2" />
       <line x1="4" y1={H / 2} x2={W - 4} y2={H / 2} stroke="#26332c" strokeWidth="2" />

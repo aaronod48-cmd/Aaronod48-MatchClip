@@ -33,7 +33,7 @@ parent, player, coach, admin. At launch there is one coach (the owner). Design t
 - A report has: four scores set by the coach (starter categories: Passing, Duels, Positioning, Decision making; coach can change them), strengths, work-ons, and one drill per work-on.
 - Each clip has a coach note (strength) and optionally a work-on note, plus a tag. The coach writes these. Never auto-publish AI text.
 - The player can tap "Set as my focus this week" on a work-on, and "Share with my coach" to send the report or a clip to their own coach (for example at their club). Sharing must use expiring, permissioned links, never public ones.
-- On the "tap yourself" screen, the player picks their team's shape (4-4-2 or 4-3-3) and taps their position and shirt number. Store shape, kit colour and shirt number with the match.
+- When adding a match, the player types their team's formation (e.g. 4-2-3-1; quick buttons for common ones, including 7- and 9-a-side), taps their position on a pitch drawn from it, and enters their shirt number. Store formation, position, kit colour and shirt number with the match.
 - For v1 the coach adds the tracking ring and tags by hand. No automatic player tracking yet.
 
 ## Tags and search

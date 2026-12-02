@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getVideoProvider } from "@/lib/video/provider";
 import { syncMatchVideos } from "@/lib/video/sync";
 import { type Half, isHalf } from "@/lib/matches";
+import { formationProblem, normaliseFormation } from "@/config/formations";
 
 export type FormState = { error?: string } | undefined;
 
@@ -28,12 +29,15 @@ export async function createMyPlayerProfileAction(_prev: FormState, form: FormDa
 }
 
 export async function createMatchAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const teamShape = normaliseFormation(String(form.get("teamShape") ?? ""));
+  const problem = formationProblem(teamShape);
+  if (problem) return { error: problem };
   const supabase = await createClient();
   const { data: matchId, error } = await supabase.rpc("create_match", {
     p_player: String(form.get("playerId") ?? ""),
     p_match_date: String(form.get("matchDate") ?? ""),
     p_opponent: String(form.get("opponent") ?? ""),
-    p_team_shape: String(form.get("teamShape") ?? ""),
+    p_team_shape: teamShape,
     p_kit_colour: String(form.get("kitColour") ?? ""),
     p_shirt_number: Number(form.get("shirtNumber")),
     p_position: String(form.get("position") ?? ""),

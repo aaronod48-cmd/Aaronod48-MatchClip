@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { PitchDiagram } from "@/components/pitch-diagram";
 import { AuthShell, Message, TextLink } from "@/components/ui";
-import { formations, type TeamShape } from "@/config/formations";
+import { positionLabel } from "@/config/formations";
 import { formatMatchDate, halfLabels, matchStatusLabels, type Half, isHalf, halfOrder } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
 import { frameFor } from "@/lib/video/frames";
@@ -47,7 +47,7 @@ async function Match({ params, searchParams }: { params: Params; searchParams: S
     supabase.from("match_videos").select("half, status, duration_seconds").eq("match_id", id).order("half"),
     supabase.from("players").select("first_name").eq("id", match.player_id).maybeSingle(),
   ]);
-  const position = formations[match.team_shape as TeamShape]?.find((p) => p.code === match.position)?.label;
+  const position = positionLabel(match.team_shape, match.position);
   const status = matchStatusLabels[match.status] ?? { label: match.status, tone: "muted" as const };
   const canUpload = match.status === "uploading";
   const { data: viewer } = await supabase.from("profiles").select("role").eq("id", claims.claims.sub).maybeSingle();
@@ -120,7 +120,7 @@ async function Match({ params, searchParams }: { params: Params; searchParams: S
         </div>
         <dl className="grid flex-1 grid-cols-2 content-start gap-3 text-sm">
           <div>
-            <dt className="text-muted">Shape</dt>
+            <dt className="text-muted">Formation</dt>
             <dd className="font-medium">{match.team_shape}</dd>
           </div>
           <div>
