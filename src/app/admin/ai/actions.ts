@@ -16,9 +16,9 @@ async function requireAdmin() {
   return supabase;
 }
 
-function done(msg: string): never {
+function done(msg: string, matchId?: string): never {
   revalidatePath("/admin/ai");
-  redirect(`/admin/ai?msg=${msg}`);
+  redirect(`/admin/ai?msg=${msg}${matchId ? `&match=${matchId}` : ""}`);
 }
 
 export async function setAiEnabledAction(form: FormData) {
@@ -50,10 +50,10 @@ export async function runAiNowAction(form: FormData) {
   const matchId = String(form.get("matchId") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(matchId)) done("error");
   const r = await startAiForMatch(matchId);
-  if (r.started > 0) done("started");
-  if (r.refused > 0) done("refused");
-  if (r.failed > 0) done("failed");
-  done("nothing");
+  if (r.started > 0) done("started", matchId);
+  if (r.refused > 0) done("refused", matchId);
+  if (r.failed > 0) done("failed", matchId);
+  done("nothing", matchId);
 }
 
 export async function checkAiNowAction() {

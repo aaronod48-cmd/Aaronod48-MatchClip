@@ -19,6 +19,7 @@ const check = (ok, what) => {
   console.log(`${ok ? "✓" : "✗"} ${what}`);
   if (!ok) failures++;
 };
+const gone = (loc) => loc.first().waitFor({ state: "hidden", timeout: 4000 }).then(() => true, () => false);
 const visible = (loc, timeout = 8000) => loc.first().waitFor({ state: "visible", timeout }).then(() => true, () => false);
 const headers = { apikey: KEY, Authorization: `Bearer ${KEY}`, "Content-Type": "application/json", Prefer: "return=representation" };
 async function api(path, body, method = "POST") {
@@ -190,16 +191,34 @@ try {
   check((await api(`/rest/v1/ai_testing_players?player_id=eq.${teen.id}`, undefined, "GET")).length === 0, "admin removes the teen from the list");
   check(await visible(ad.getByText("3 suggestions")), "the adult's match shows its suggestions");
   if (process.env.SCREENSHOTS) await ad.screenshot({ path: "docs/screenshot-ai-admin.png", fullPage: true });
-  await ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "Rovers" }).getByRole("button", { name: "Run AI now" }).click();
-  await ad.waitForURL(/msg=nothing/);
-  check(true, "Run AI now doesn't analyse a match twice");
+  const analysedRow = ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "Rovers" });
+  check(await gone(analysedRow.getByRole("button", { name: "Run AI now" })), "no 'Run AI now' on a match that's already been analysed");
+
+  // A second match, sent to the coach before AI was involved: Run AI now, with the answer shown on that match.
+  const [m2] = await api("/rest/v1/matches", [{
+    player_id: adult.id, match_date: today, opponent: "United", team_shape: "4-4-2", kit_colour: "Red", shirt_number: 9,
+    position: "RST", tap_half: "full", tap_seconds: 20, tap_x: 0.4, tap_y: 0.5, status: "in_review",
+  }]);
+  await api("/rest/v1/match_videos", [{ match_id: m2.id, half: "full", provider: "fake", provider_asset_id: `fake-asset-full-${m2.id}`,
+    provider_playback_id: `fake-playback-full-${m2.id}`, status: "ready", duration_seconds: 125 }]);
   await ad.getByRole("button", { name: "Switch AI off" }).click();
   await ad.waitForURL(/msg=off/);
   const [st] = await api("/rest/v1/app_settings?select=ai_enabled", undefined, "GET");
   check(st.ai_enabled === false, "admin switches AI off");
-  await ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "Rovers" }).getByRole("button", { name: "Run AI now" }).click();
-  await ad.waitForURL(/msg=(refused|nothing)/);
-  check(true, "with AI off, nothing new is sent");
+  const row2 = ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "United" });
+  await row2.getByRole("button", { name: "Run AI now" }).click();
+  await ad.waitForURL(/msg=refused/);
+  check(await visible(ad.locator("li", { hasText: "United" }).getByText(/Not sent: AI must be switched on/)), "with AI off, Run AI now explains why, right on that match");
+  check((await api(`/rest/v1/ai_runs?match_id=eq.${m2.id}&select=id`, undefined, "GET")).length === 0, "and nothing is sent");
+  await ad.getByRole("button", { name: "Switch AI on" }).click();
+  await ad.waitForURL(/msg=on/);
+  await ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "United" }).getByRole("button", { name: "Run AI now" }).click();
+  await ad.waitForURL(/msg=started/);
+  check(await visible(ad.locator("li", { hasText: "United" }).getByText(/Sent to AI/)), "with AI on, Run AI now says 'Sent to AI' on that match");
+  check(await visible(ad.locator("li", { hasText: "United" }).getByText("AI is working…")), "and shows the AI is working");
+  check((await api(`/rest/v1/ai_runs?match_id=eq.${m2.id}&select=id`, undefined, "GET")).length === 1, "one AI run started");
+  await ad.getByRole("button", { name: "Switch AI off" }).click();
+  await ad.waitForURL(/msg=off/);
 
   // A coach can't open the admin AI page
   await c.goto(`${APP}/admin/ai`);

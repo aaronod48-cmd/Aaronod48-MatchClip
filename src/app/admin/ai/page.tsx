@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AuthShell, Message, TextLink } from "@/components/ui";
+import { RunAiButton } from "./run-button";
 import { ageGroupFromBirthYear } from "@/config/age-rules";
 import { formatMatchDate } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
@@ -40,7 +41,7 @@ const messages: Record<string, { kind: "success" | "error" | "info"; text: strin
   },
   nothing: {
     kind: "info",
-    text: "Nothing to send: both halves have already been analysed (or aren't ready).",
+    text: 'This match has already been analysed (or its video isn\'t ready yet). Press "Open review" to see the suggestions.',
   },
   checked: { kind: "info", text: "Checked for finished AI results." },
   choose: { kind: "error", text: "Please choose a player." },
@@ -65,14 +66,14 @@ function runSummary(runs: Run[], suggestions: number): string {
   return parts.join(" · ");
 }
 
-async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string; match?: string }> }) {
   const supabase = await createClient();
   const { data: claims } = await supabase.auth.getClaims();
   const me = claims?.claims?.sub;
   if (!me) redirect("/login");
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", me).maybeSingle();
   if (profile?.role !== "admin") notFound();
-  const { msg } = await searchParams;
+  const { msg, match: msgMatch } = await searchParams;
 
   const [{ data: settings }, { data: testers }, { data: players }] = await Promise.all([
     supabase.from("app_settings").select("ai_enabled").maybeSingle(),
@@ -104,7 +105,7 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string 
 
   return (
     <div className="space-y-8">
-      {msg && messages[msg] && <Message kind={messages[msg].kind}>{messages[msg].text}</Message>}
+      {msg && !msgMatch && messages[msg] && <Message kind={messages[msg].kind}>{messages[msg].text}</Message>}
 
       <section className="space-y-3">
         <h2 className="font-semibold">On or off</h2>
@@ -199,6 +200,8 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string 
               const mRuns = ((runs ?? []) as Run[]).filter((r) => r.match_id === m.id);
               const count = (sugg ?? []).filter((s) => s.match_id === m.id).length;
               const busy = mRuns.some((r) => r.status === "started");
+              const analysed = mRuns.some((r) => r.status === "done");
+              const onlyFailed = mRuns.length > 0 && !busy && !analysed;
               return (
                 <li key={m.id} className="rounded-2xl border border-line bg-pitch-raised p-3 text-sm">
                   <p className="font-semibold">
@@ -206,13 +209,16 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string 
                     {m.opponent ? ` v ${m.opponent}` : ""}
                   </p>
                   <p className="mt-1 text-muted">{runSummary(mRuns, count)}</p>
+                  {msg && msgMatch === m.id && messages[msg] && (
+                    <div className="mt-2">
+                      <Message kind={messages[msg].kind}>{messages[msg].text}</Message>
+                    </div>
+                  )}
                   <div className="mt-2 flex items-center gap-4">
-                    {!busy && (
+                    {!busy && !analysed && (
                       <form action={runAiNowAction}>
                         <input type="hidden" name="matchId" value={m.id} />
-                        <button type="submit" className="font-semibold text-lime underline">
-                          Run AI now
-                        </button>
+                        <RunAiButton label={onlyFailed ? "Try AI again" : "Run AI now"} />
                       </form>
                     )}
                     <TextLink href={`/review/${m.id}`}>Open review</TextLink>
@@ -232,7 +238,7 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string 
   );
 }
 
-export default function AiAdminPage(props: { searchParams: Promise<{ msg?: string }> }) {
+export default function AiAdminPage(props: { searchParams: Promise<{ msg?: string; match?: string }> }) {
   return (
     <AuthShell title="AI suggestions">
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
