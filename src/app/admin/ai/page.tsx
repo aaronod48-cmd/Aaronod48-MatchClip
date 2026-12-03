@@ -219,7 +219,7 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string;
                       <Message kind={messages[msg].kind}>{messages[msg].text}</Message>
                     </div>
                   )}
-                  <div className="mt-2 flex items-center gap-4">
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                     {!busy && (!analysed || count === 0) && (
                       <form action={runAiNowAction}>
                         <input type="hidden" name="matchId" value={m.id} />
@@ -228,9 +228,11 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string;
                       </form>
                     )}
                     <TextLink href={`/review/${m.id}`}>Open review</TextLink>
-                    {mRuns.length > 0 && (
-                      <TextLink href={`/admin/ai/runs/${mRuns[mRuns.length - 1].id}`}>AI details</TextLink>
-                    )}
+                    {mRuns.map((r, i) => (
+                      <TextLink key={r.id} href={`/admin/ai/runs/${r.id}`}>
+                        {mRuns.length > 1 ? `AI details (try ${i + 1})` : "AI details"}
+                      </TextLink>
+                    ))}
                   </div>
                 </li>
               );
