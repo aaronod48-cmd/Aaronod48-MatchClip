@@ -49,6 +49,7 @@ const messages: Record<string, { kind: "success" | "error" | "info"; text: strin
 };
 
 type Run = {
+  id: string;
   match_id: string;
   status: string;
   error: string | null;
@@ -98,7 +99,11 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string;
   const matchIds = (matches ?? []).map((m) => m.id);
   const [{ data: runs }, { data: sugg }] = matchIds.length
     ? await Promise.all([
-        supabase.from("ai_runs").select("match_id, status, error, requested_at").in("match_id", matchIds),
+        supabase
+          .from("ai_runs")
+          .select("id, match_id, status, error, requested_at")
+          .in("match_id", matchIds)
+          .order("requested_at"),
         supabase.from("ai_suggestions").select("match_id").in("match_id", matchIds),
       ])
     : [{ data: [] }, { data: [] }];
@@ -215,13 +220,17 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string;
                     </div>
                   )}
                   <div className="mt-2 flex items-center gap-4">
-                    {!busy && !analysed && (
+                    {!busy && (!analysed || count === 0) && (
                       <form action={runAiNowAction}>
                         <input type="hidden" name="matchId" value={m.id} />
-                        <RunAiButton label={onlyFailed ? "Try AI again" : "Run AI now"} />
+                        {analysed && <input type="hidden" name="again" value="1" />}
+                        <RunAiButton label={analysed ? "Run AI again" : onlyFailed ? "Try AI again" : "Run AI now"} />
                       </form>
                     )}
                     <TextLink href={`/review/${m.id}`}>Open review</TextLink>
+                    {mRuns.length > 0 && (
+                      <TextLink href={`/admin/ai/runs/${mRuns[mRuns.length - 1].id}`}>AI details</TextLink>
+                    )}
                   </div>
                 </li>
               );

@@ -193,6 +193,12 @@ try {
   if (process.env.SCREENSHOTS) await ad.screenshot({ path: "docs/screenshot-ai-admin.png", fullPage: true });
   const analysedRow = ad.locator("li", { hasText: `Senior${S}` }).filter({ hasText: "Rovers" });
   check(await gone(analysedRow.getByRole("button", { name: "Run AI now" })), "no 'Run AI now' on a match that's already been analysed");
+  await analysedRow.getByRole("link", { name: "AI details" }).click();
+  await ad.waitForURL(/\/admin\/ai\/runs\//);
+  check(await visible(ad.getByText("Moments from Mux")), "AI details shows what came back from the AI service");
+  check(await visible(ad.getByText("Kept as 0:12–0:19 · tag: Shooting")), "and what the app did with each moment");
+  check(await visible(ad.getByText("Players gather near the bench")), "including the AI's own description");
+  await ad.goto(`${APP}/admin/ai`);
 
   // A second match, sent to the coach before AI was involved: Run AI now, with the answer shown on that match.
   const [m2] = await api("/rest/v1/matches", [{

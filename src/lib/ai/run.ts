@@ -36,7 +36,8 @@ export type StartResult = {
 };
 
 /** Sends each ready half of the match to the AI service, if (and only if) the lock allows. */
-export async function startAiForMatch(matchId: string): Promise<StartResult> {
+/** again: analyse even if it was done before (admin "Run AI again"); never while one is still working. */
+export async function startAiForMatch(matchId: string, opts: { again?: boolean } = {}): Promise<StartResult> {
   const result: StartResult = { started: 0, refused: 0, skipped: 0, failed: 0 };
   const admin = createAdminClient();
   const ai = getAiProvider();
@@ -49,7 +50,7 @@ export async function startAiForMatch(matchId: string): Promise<StartResult> {
       .select("id, match_videos!inner(half)")
       .eq("match_id", matchId)
       .eq("match_videos.half", half)
-      .in("status", ["started", "done"])
+      .in("status", opts.again ? ["started"] : ["started", "done"])
       .limit(1);
     if (existing && existing.length > 0) {
       result.skipped++;

@@ -35,7 +35,8 @@ export const MAX_CLIP_SECONDS = 30;
 export const MAX_SUGGESTIONS_PER_HALF = 15;
 /** A full match is one video, so it gets more (Mux's maximum is 25). */
 export const MAX_SUGGESTIONS_FULL_MATCH = 25;
-export const maxMomentsFor = (half: string) => (half === "full" ? MAX_SUGGESTIONS_FULL_MATCH : MAX_SUGGESTIONS_PER_HALF);
+export const maxMomentsFor = (half: string) =>
+  half === "full" ? MAX_SUGGESTIONS_FULL_MATCH : MAX_SUGGESTIONS_PER_HALF;
 
 /** Football words that point to each starter tag (matched as whole words, any case). */
 export const TAG_KEYWORDS: Record<string, string[]> = {

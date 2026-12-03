@@ -21,6 +21,8 @@ export interface AiProvider {
   name: "mux" | "fake";
   startKeyMoments(assetId: string, tags: TagRef[], maxMoments: number): Promise<string>;
   getJob(jobId: string): Promise<AiJob>;
+  /** Everything the AI service says about a job (for the admin's AI details page). */
+  getJobRaw(jobId: string): Promise<Record<string, unknown>>;
 }
 
 const WORKFLOW = "find-key-moments";
@@ -62,8 +64,12 @@ class MuxAiProvider implements AiProvider {
     return String(data.id);
   }
 
+  async getJobRaw(jobId: string) {
+    return this.call("GET", `/robots/v1/jobs/${WORKFLOW}/${encodeURIComponent(jobId)}`);
+  }
+
   async getJob(jobId: string): Promise<AiJob> {
-    const data = await this.call("GET", `/robots/v1/jobs/${WORKFLOW}/${encodeURIComponent(jobId)}`);
+    const data = await this.getJobRaw(jobId);
     if (data.status === "completed") {
       const outputs = data.outputs as { moments?: AiMoment[] } | undefined;
       return { state: "done", moments: outputs?.moments ?? [] };
@@ -94,6 +100,14 @@ class FakeAiProvider implements AiProvider {
   async startKeyMoments(assetId: string) {
     if (assetId.includes("ai-fail")) throw new Error("Pretend AI refused this video");
     return `fake-job-${assetId}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+  async getJobRaw(jobId: string) {
+    const job = await this.getJob(jobId);
+    return {
+      id: jobId,
+      status: job.state === "done" ? "completed" : "processing",
+      outputs: job.state === "done" ? { moments: job.moments } : undefined,
+    };
   }
   async getJob(jobId: string): Promise<AiJob> {
     const n = (FakeAiProvider.checks.get(jobId) ?? 0) + 1;

@@ -49,7 +49,7 @@ export async function runAiNowAction(form: FormData) {
   await requireAdmin();
   const matchId = String(form.get("matchId") ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(matchId)) done("error");
-  const r = await startAiForMatch(matchId);
+  const r = await startAiForMatch(matchId, { again: form.get("again") === "1" });
   if (r.started > 0) done("started", matchId);
   if (r.refused > 0) done("refused", matchId);
   if (r.failed > 0) done("failed", matchId);
