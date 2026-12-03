@@ -244,9 +244,13 @@ export function keyMomentsRequest(assetId: string, tags: TagRef[], maxMoments: n
       use_shots: true, // match videos rarely have useful speech: judge by what's on screen
       target_duration: { min: MIN_CLIP_SECONDS, max: 20 },
       output_steering: {
-        selection_strategy: "educational_takeaways",
+        // Stand-alone action moments. ("educational_takeaways" found nothing in a
+        // 111-minute Veo match with no commentary: 0 moments.)
+        selection_strategy: "standalone_hooks",
+        rubric_priorities: ["clarity_in_isolation", "emotional_intensity"],
         title_style: "descriptive",
-        audience: "A football coach reviewing one player's match to find coaching moments",
+        audience:
+          "Football coaches looking for the key action in a match: shots, saves, tackles, dribbles, passes, chances",
         topic_taxonomy: {
           name: "Football coaching tags",
           values: tags.slice(0, 50).map((t) => ({ label: t.name.slice(0, 100) })),

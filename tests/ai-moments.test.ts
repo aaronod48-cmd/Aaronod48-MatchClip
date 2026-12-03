@@ -102,6 +102,9 @@ describe("what we ask the AI for", () => {
     const body = keyMomentsRequest("asset_1", tags);
     expect(body.parameters.asset_id).toBe("asset_1");
     expect(body.parameters.use_shots).toBe(true);
+    // Action moments, not "educational takeaways" (which found 0 moments in a real match with no commentary).
+    expect(body.parameters.output_steering.selection_strategy).toBe("standalone_hooks");
+    expect(body.parameters.output_steering.audience.length).toBeLessThanOrEqual(160);
     expect(body.parameters.max_moments).toBeLessThanOrEqual(25);
     expect(body.parameters.output_steering.topic_taxonomy.values.map((v) => v.label)).toContain("Shooting");
   });
