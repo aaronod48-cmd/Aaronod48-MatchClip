@@ -42,3 +42,6 @@ next-env.d.ts
 
 # allow the example env file (fake values only)
 !.env.example
+
+# python
+__pycache__/

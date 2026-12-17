@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { AuthShell, TextLink } from "@/components/ui";
 import { fitClip, guessTag, type AiMoment, type TagRef } from "@/lib/ai/moments";
 import { getAiProvider } from "@/lib/ai/provider";
@@ -57,6 +57,9 @@ async function Details({ params }: { params: Promise<{ id: string }> }) {
   const moments = ((raw?.outputs as { moments?: AiMoment[] } | undefined)?.moments ?? []) as AiMoment[];
   const errors = (raw?.errors as { message?: string; type?: string }[] | undefined) ?? [];
   const otherOutputs = raw?.outputs ? Object.keys(raw.outputs as object).filter((k) => k !== "moments") : [];
+  const service = run.provider === "tracker" ? "Tracker" : run.provider === "mux" ? "Mux" : "AI service";
+  // The tracker's own numbers (how much of the match it followed), to tune it.
+  const stats = (raw?.stats as Record<string, unknown> | undefined) ?? null;
 
   return (
     <div className="space-y-6 text-sm">
@@ -70,21 +73,34 @@ async function Details({ params }: { params: Promise<{ id: string }> }) {
           </dd>
           <dt className="text-muted">Video length</dt>
           <dd>{duration ? `${Math.round(duration / 60)} min (${Math.round(duration)} s)` : "unknown"}</dd>
-          <dt className="text-muted">Mux status</dt>
+          <dt className="text-muted">{service} status</dt>
           <dd>{raw ? String(raw.status) : "—"}</dd>
-          <dt className="text-muted">Mux AI units used</dt>
-          <dd>{raw?.units_consumed !== undefined ? String(raw.units_consumed) : "—"}</dd>
-          <dt className="text-muted">Moments from Mux</dt>
+          {run.provider === "mux" && (
+            <>
+              <dt className="text-muted">Mux AI units used</dt>
+              <dd>{raw?.units_consumed !== undefined ? String(raw.units_consumed) : "—"}</dd>
+            </>
+          )}
+          <dt className="text-muted">Moments from {service}</dt>
           <dd className="font-semibold">{raw ? moments.length : "—"}</dd>
+          {stats &&
+            Object.entries(stats).map(([k, v]) => (
+              <Fragment key={k}>
+                <dt className="text-muted">{k.replace(/_/g, " ")}</dt>
+                <dd>{String(v)}</dd>
+              </Fragment>
+            ))}
         </dl>
         {problem && <p className="mt-3 text-workon">{problem}</p>}
         {errors.length > 0 && (
           <p className="mt-3 text-workon">
-            Mux errors: {errors.map((e) => [e.type, e.message].filter(Boolean).join(": ")).join("; ")}
+            {service} errors: {errors.map((e) => [e.type, e.message].filter(Boolean).join(": ")).join("; ")}
           </p>
         )}
         {otherOutputs.length > 0 && (
-          <p className="mt-3 text-muted">Other results from Mux: {otherOutputs.join(", ")}</p>
+          <p className="mt-3 text-muted">
+            Other results from {service}: {otherOutputs.join(", ")}
+          </p>
         )}
       </section>
 
@@ -117,7 +133,7 @@ async function Details({ params }: { params: Promise<{ id: string }> }) {
 
       {raw && moments.length === 0 && (
         <section>
-          <h2 className="font-semibold">What Mux sent back</h2>
+          <h2 className="font-semibold">What {service} sent back</h2>
           <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-pitch p-3 text-xs">
             {JSON.stringify({ ...raw, parameters: undefined }, null, 2).slice(0, 4000)}
           </pre>
@@ -130,7 +146,7 @@ async function Details({ params }: { params: Promise<{ id: string }> }) {
 export default function AiRunDetailsPage(props: { params: Promise<{ id: string }> }) {
   return (
     <AuthShell title="AI details">
-      <Suspense fallback={<p className="text-muted">Asking Mux…</p>}>
+      <Suspense fallback={<p className="text-muted">Asking the AI service…</p>}>
         <Details params={props.params} />
       </Suspense>
     </AuthShell>

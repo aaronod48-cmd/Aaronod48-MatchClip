@@ -2,11 +2,14 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAiProvider } from "./provider";
 import { maxMomentsFor, momentsToSuggestions, type TagRef } from "./moments";
+import { tapForHalf } from "./tracker";
 
 /**
  * Running AI on a match, from the server only.
  *
  *   startAiForMatch  asks the database lock (start_ai_analysis) for each half.
+ *                    The player tracker only runs on the video the player
+ *                    tapped themselves in (it follows that one player).
  *                    The lock refuses unless AI is on, the player is on the
  *                    AI testing list and is definitely 18+. Only then is the
  *                    video sent to the AI service.
@@ -43,7 +46,18 @@ export async function startAiForMatch(matchId: string, opts: { again?: boolean }
   const ai = getAiProvider();
   if (!admin || !ai) return result;
 
+  const { data: match } = await admin
+    .from("matches")
+    .select("tap_half, tap_seconds, tap_x, tap_y")
+    .eq("id", matchId)
+    .maybeSingle();
+
   for (const half of HALVES) {
+    const tap = match ? tapForHalf(match, half) : null;
+    if (ai.needsTap && !tap) {
+      result.skipped++; // the tracker needs the player's tap in this video
+      continue;
+    }
     // Don't analyse the same half twice (unless the last try failed).
     const { data: existing } = await admin
       .from("ai_runs")
@@ -67,11 +81,22 @@ export async function startAiForMatch(matchId: string, opts: { again?: boolean }
       else result.skipped++;
       continue;
     }
-    const run = (rows as { run_id: string; provider_asset_id: string }[] | null)?.[0];
+    const run = (rows as { run_id: string; video_id: string; provider_asset_id: string }[] | null)?.[0];
     if (!run) continue;
 
     try {
-      const jobId = await ai.startKeyMoments(run.provider_asset_id, await activeTags(admin), maxMomentsFor(half));
+      const { data: video } = await admin
+        .from("match_videos")
+        .select("provider_playback_id")
+        .eq("id", run.video_id)
+        .maybeSingle();
+      const jobId = await ai.start({
+        assetId: run.provider_asset_id,
+        playbackId: (video?.provider_playback_id as string | null) ?? null,
+        tags: await activeTags(admin),
+        maxMoments: maxMomentsFor(half),
+        tap,
+      });
       await admin.from("ai_runs").update({ provider: ai.name, provider_job: jobId }).eq("id", run.run_id);
       result.started++;
     } catch (e) {

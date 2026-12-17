@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { AuthShell, Message, TextLink } from "@/components/ui";
 import { RunAiButton } from "./run-button";
 import { ageGroupFromBirthYear } from "@/config/age-rules";
+import { getAiProvider } from "@/lib/ai/provider";
 import { formatMatchDate } from "@/lib/matches";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -82,6 +83,13 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string;
     supabase.from("players").select("id, first_name, birth_year").order("first_name"),
   ]);
   const on = settings?.ai_enabled === true;
+  const service = getAiProvider()?.name;
+  const serviceText =
+    service === "tracker"
+      ? "the player tracker (it follows the player they tapped)"
+      : service === "fake"
+        ? "the pretend AI (tests only)"
+        : "Mux AI";
   const testerIds = (testers ?? []).map((t) => t.player_id as string);
   const byId = new Map((players ?? []).map((p) => [p.id, p]));
   const isAdult = (birthYear: number) => ageGroupFromBirthYear(birthYear) === "adult";
@@ -119,8 +127,8 @@ async function AiAdmin({ searchParams }: { searchParams: Promise<{ msg?: string;
             {on ? "Switched ON" : "Switched OFF"}
           </p>
           <p className="mt-2 text-muted">
-            When on, matches from players on the testing list below are sent to Mux AI when they&apos;re sent to the
-            coach. Only players who are definitely 18 or over: the database refuses anyone younger, even if they&apos;re
+            When on, matches from players on the testing list below are sent to {serviceText} when they&apos;re sent
+            to the coach. Only players who are definitely 18 or over: the database refuses anyone younger, even if they&apos;re
             on the list. Suggestions are only ever shown to the coach.
           </p>
           <form action={setAiEnabledAction} className="mt-3">
