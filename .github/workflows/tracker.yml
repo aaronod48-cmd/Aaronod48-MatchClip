@@ -1,0 +1,65 @@
+# Player tracker (tracker/ folder): run its tests on every change, and put the
+# newest version on Modal when it reaches main.
+#
+# Deploying needs two GitHub repository secrets (Settings -> Secrets and
+# variables -> Actions): MODAL_TOKEN_ID and MODAL_TOKEN_SECRET. Until they're
+# added, the deploy step just says so and stops. See docs/tracker-setup.md.
+name: Player tracker
+
+on:
+  pull_request:
+    paths: ["tracker/**", ".github/workflows/tracker.yml"]
+  push:
+    branches: [main]
+    paths: ["tracker/**", ".github/workflows/tracker.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tracker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tracker tests (plain Python, no video)
+        run: python -m unittest discover -s tests -t . -v
+
+  deploy:
+    needs: test
+    # On main, or when the owner presses "Run workflow" (any branch, e.g. to test a draft).
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tracker
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      # Where the tracker runs. "au" = Australia. Change only with the owner's OK.
+      TRACKER_REGION: ${{ vars.TRACKER_REGION || 'au' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the Modal keys are there
+        id: keys
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::notice::Modal keys aren't added yet (MODAL_TOKEN_ID, MODAL_TOKEN_SECRET), so the tracker wasn't deployed."
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy to Modal
+        if: steps.keys.outputs.ready == 'yes'
+        run: |
+          pip install "modal>=1.0,<2"
+          modal deploy modal_app.py

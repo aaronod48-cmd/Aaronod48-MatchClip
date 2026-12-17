@@ -1,25 +1,51 @@
 import "server-only";
 import { isFakeVideoAllowed } from "@/lib/video/provider";
+import { signMuxToken } from "@/lib/video/signing";
 import { keyMomentsRequest, type AiMoment, type TagRef } from "./moments";
+import {
+  TRACKER_LINK_SECONDS,
+  isTrackerJobId,
+  parseTrackerJob,
+  trackerRequest,
+  trackerVideoUrl,
+  type AiJob,
+  type Tap,
+} from "./tracker";
 
 /**
- * The AI service (Mux AI, "find key moments"), behind two functions so the
- * rest of the app never talks to it directly.
+ * The AI service, behind a few functions so the rest of the app never talks
+ * to it directly. Two real choices (AI_PROVIDER in Vercel):
+ *
+ *   mux      (default) Mux AI "find key moments". Uses the Mux keys
+ *            (MUX_TOKEN_ID, MUX_TOKEN_SECRET; needs "Mux Robots" permission).
+ *   tracker  our own player tracker on Modal (tracker/ folder). Follows the
+ *            player the player tapped. Needs MODAL_TRACKER_URL,
+ *            MODAL_TRACKER_KEY, MODAL_TRACKER_SECRET and the Mux signing key.
  *
  * Only ever called with a video the database lock has allowed
  * (see src/lib/ai/run.ts and start_ai_analysis): adults on the AI testing
  * list, with AI switched on. Never children's footage.
  *
- * Uses the same Mux keys as video (MUX_TOKEN_ID, MUX_TOKEN_SECRET); the
- * token needs "Mux Robots" read + write permission.
  * VIDEO_PROVIDER=fake swaps in a pretend AI for automatic tests (never on Vercel).
  */
 
-export type AiJob = { state: "running" } | { state: "done"; moments: AiMoment[] } | { state: "failed"; error: string };
+export type { AiJob } from "./tracker";
+
+export type AiStart = {
+  assetId: string;
+  /** Private playback id of the same video (the tracker reads it through a signed link). */
+  playbackId: string | null;
+  tags: TagRef[];
+  maxMoments: number;
+  /** Where and when the player tapped themselves in this video, if they did. */
+  tap: Tap | null;
+};
 
 export interface AiProvider {
-  name: "mux" | "fake";
-  startKeyMoments(assetId: string, tags: TagRef[], maxMoments: number): Promise<string>;
+  name: "mux" | "tracker" | "fake";
+  /** True if this AI can only work from the player's tap (it follows one player). */
+  needsTap: boolean;
+  start(input: AiStart): Promise<string>;
   getJob(jobId: string): Promise<AiJob>;
   /** Everything the AI service says about a job (for the admin's AI details page). */
   getJobRaw(jobId: string): Promise<Record<string, unknown>>;
@@ -29,6 +55,7 @@ const WORKFLOW = "find-key-moments";
 
 class MuxAiProvider implements AiProvider {
   name = "mux" as const;
+  needsTap = false;
   constructor(
     private tokenId: string,
     private tokenSecret: string,
@@ -59,7 +86,7 @@ class MuxAiProvider implements AiProvider {
     return ((await res.json()) as { data: Record<string, unknown> }).data;
   }
 
-  async startKeyMoments(assetId: string, tags: TagRef[], maxMoments: number) {
+  async start({ assetId, tags, maxMoments }: AiStart) {
     const data = await this.call("POST", `/robots/v1/jobs/${WORKFLOW}`, keyMomentsRequest(assetId, tags, maxMoments));
     return String(data.id);
   }
@@ -96,8 +123,9 @@ class MuxAiProvider implements AiProvider {
  */
 class FakeAiProvider implements AiProvider {
   name = "fake" as const;
+  needsTap = false;
   private static checks = new Map<string, number>();
-  async startKeyMoments(assetId: string) {
+  async start({ assetId }: AiStart) {
     if (assetId.includes("ai-fail")) throw new Error("Pretend AI refused this video");
     return `fake-job-${assetId}-${Math.random().toString(36).slice(2, 8)}`;
   }
@@ -142,8 +170,67 @@ class FakeAiProvider implements AiProvider {
   }
 }
 
+/**
+ * Our own player tracker on Modal. Modal's "proxy auth" keeps the two web
+ * addresses private: every call carries MODAL_TRACKER_KEY / _SECRET.
+ */
+class TrackerAiProvider implements AiProvider {
+  name = "tracker" as const;
+  needsTap = true;
+  constructor(
+    private baseUrl: string,
+    private key: string,
+    private secret: string,
+  ) {}
+
+  private async call(method: string, path: string, body?: unknown) {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers: { "Modal-Key": this.key, "Modal-Secret": this.secret, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      let detail = "";
+      try {
+        detail = String(((await res.json()) as { detail?: unknown }).detail ?? "").slice(0, 200);
+      } catch {
+        // no readable body
+      }
+      throw new Error(`Tracker ${method} failed: ${res.status}${detail ? ` (${detail})` : ""}`);
+    }
+    return (await res.json()) as Record<string, unknown>;
+  }
+
+  async start({ playbackId, tap, maxMoments }: AiStart) {
+    if (!tap) throw new Error("The player hasn't tapped themselves in this video");
+    if (!playbackId) throw new Error("This video has no private playback id");
+    const token = signMuxToken(playbackId, "v", TRACKER_LINK_SECONDS);
+    const data = await this.call("POST", "/jobs", trackerRequest(trackerVideoUrl(playbackId, token), tap, maxMoments));
+    const id = String(data.id ?? "");
+    if (!isTrackerJobId(id)) throw new Error("The tracker didn't return a job id");
+    return id;
+  }
+
+  async getJobRaw(jobId: string) {
+    if (!isTrackerJobId(jobId)) throw new Error("Not a tracker job id");
+    return this.call("GET", `/jobs/${jobId}`);
+  }
+
+  async getJob(jobId: string): Promise<AiJob> {
+    return parseTrackerJob(await this.getJobRaw(jobId));
+  }
+}
+
 export function getAiProvider(): AiProvider | null {
   if (isFakeVideoAllowed()) return new FakeAiProvider();
+  if (process.env.AI_PROVIDER?.trim() === "tracker") {
+    const url = process.env.MODAL_TRACKER_URL?.trim().replace(/\/+$/, "");
+    const key = process.env.MODAL_TRACKER_KEY?.trim();
+    const secret = process.env.MODAL_TRACKER_SECRET?.trim();
+    // Never fall back to Mux AI by surprise: no settings = no AI.
+    return url?.startsWith("https://") && key && secret ? new TrackerAiProvider(url, key, secret) : null;
+  }
   const id = process.env.MUX_TOKEN_ID?.trim();
   const secret = process.env.MUX_TOKEN_SECRET?.trim();
   return id && secret ? new MuxAiProvider(id, secret) : null;

@@ -34,7 +34,7 @@ parent, player, coach, admin. At launch there is one coach (the owner). Design t
 - Each clip has a coach note (strength) and optionally a work-on note, plus a tag. The coach writes these. Never auto-publish AI text.
 - The player can tap "Set as my focus this week" on a work-on, and "Share with my coach" to send the report or a clip to their own coach (for example at their club). Sharing must use expiring, permissioned links, never public ones.
 - When adding a match, the player types their team's formation (e.g. 4-2-3-1; quick buttons for common ones, including 7- and 9-a-side), taps their position on a pitch drawn from it, and enters their shirt number. Store formation, position, kit colour and shirt number with the match.
-- For v1 the coach adds the tracking ring and tags by hand. No automatic player tracking yet.
+- For v1 the coach adds the tracking ring and tags by hand. Automatic player tracking is only for adults on the admin's AI testing list, as coach-only suggestions (owner approved 17 Dec 2026; see `docs/decisions.md`).
 
 ## Tags and search
 - Tags are their own table linked to clips. Starter list: Beaten 1v1, Passing, Duels, First touch, Positioning, Defending, Transition.
